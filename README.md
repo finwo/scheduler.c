@@ -33,6 +33,7 @@ gcc -o greet examples/example_basic.c src/scheduler.c && ./greet
 - **Minimal** — ~120 lines of C, single header + single source file
 - **No dependencies** — only `<stdint.h>` and `<sys/select.h>`
 - **I/O multiplexing** — built-in `select(2)` integration via `sched_has_data()`
+- **Semaphores** — cooperative synchronization via `sched_sem_*()` primitives
 - **Cross-project friendly** — zero-configuration include via `config.mk`
 - **Extensible** — task `udata` lets you attach arbitrary state
 
@@ -167,6 +168,80 @@ int ready = sched_has_data(fds);  // returns first ready FD, or -1 if none
 
 - **Returns** — the first ready FD from the array, or `-1` if none are ready
 
+### Semaphores
+
+Semaphores provide a lightweight synchronization primitive for coordinating tasks. The `value` field can represent signal counts, available bytes, or any resource count you choose.
+
+```c
+#include "src/sched-sem.h"
+
+struct sched_sem {
+    int value;
+};
+```
+
+> [!NOTE]
+> Semaphores are allocated by the user on the stack or heap. The scheduler does not manage their lifetime.
+
+### `sched_sem_init`
+
+```c
+void sched_sem_init(struct sched_sem *sem, int amount);
+```
+
+Set the semaphore to an initial value.
+
+```c
+struct sched_sem mysem;
+sched_sem_init(&mysem, 5);  // Start with 5 available
+```
+
+### `sched_sem_signal`
+
+```c
+void sched_sem_signal(struct sched_sem *sem, int amount);
+```
+
+Increment the semaphore by `amount`. Use to produce resources or signal events.
+
+```c
+sched_sem_signal(&mysem, 1);  // Add 1 to the count
+```
+
+### `sched_sem_consume`
+
+```c
+void sched_sem_consume(struct sched_sem *sem, int amount);
+```
+
+Decrement the semaphore by `amount`. Use to consume resources.
+
+```c
+sched_sem_consume(&mysem, 1);  // Take 1 from the count
+```
+
+### `sched_sem_wait`
+
+```c
+#define sched_sem_wait(sem) ...
+```
+
+A macro that blocks the current task if the semaphore is `<= 0`. If `value > 0`, the macro falls through and the task continues. If `value <= 0`, it returns `SCHED_RUNNING` to defer to the next tick.
+
+```c
+static int worker(int64_t ts, pt_task_t *task) {
+    MyCtx *ctx = task->udata;
+
+    sched_sem_wait(&ctx->sem);  // Wait for availability
+    // If we get here, sem.value > 0
+
+    sched_sem_consume(&ctx->sem, 1);  // Consume one unit
+    // ... do work ...
+
+    return SCHED_RUNNING;
+}
+```
+
 ---
 
 ## Usage Examples
@@ -180,6 +255,7 @@ Each example is a complete, compilable program.
 | [example_io.c](examples/example_io.c) | I/O monitoring with `sched_has_data()` |
 | [example_removal.c](examples/example_removal.c) | Parent removes child task via returned `pt_task_t*` |
 | [example_multi.c](examples/example_multi.c) | Multiple coordinated tasks sharing state |
+| [example_sem.c](examples/example_sem.c) | Semaphore-based producer/consumer coordination |
 
 See [examples/README.md](examples/README.md) for build instructions.
 
@@ -215,6 +291,7 @@ The scheduler uses `select(2)` rather than `poll(2)` or `epoll(7)`. This keeps t
 |---|---|---|
 | `sched_create()` → `udata` pointer | **Caller** | The scheduler never touches your `udata`. You must `free()` it yourself, typically in a cleanup task or after `sched_main()` returns. |
 | `sched_create()` → `pt_task_t` struct | **`sched_remove()`** | Freed automatically when the task returns `SCHED_DONE` or `SCHED_ERROR`, or when explicitly removed. |
+| `sched_sem` struct | **Caller** | Semaphores are allocated by the user. The scheduler does not manage their lifetime. |
 
 **Pattern for owned `udata`:**
 

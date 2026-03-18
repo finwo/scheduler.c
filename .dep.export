@@ -1,1 +1,2 @@
 include/finwo/scheduler.h src/scheduler.h
+include/finwo/sched-sem.h src/sched-sem.h
