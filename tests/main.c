@@ -4,6 +4,8 @@ int test_failures = 0;
 int test_checks   = 0;
 
 int main(void) {
+  sched_init();
+
   printf("core\n");
   RUN(test_create_null);
   RUN(test_run_once);
@@ -27,6 +29,7 @@ int main(void) {
   RUN(test_sleep_order);
   RUN(test_sleep_removed);
 
+#if SCHED_HAVE_FDS
   printf("\nio\n");
   RUN(test_watch_outside);
   RUN(test_watch_pipe);
@@ -35,6 +38,7 @@ int main(void) {
   RUN(test_watch_clear);
   RUN(test_watch_shrink);
   RUN(test_watch_pollnval);
+#endif
 
   printf("\nsemaphores\n");
   RUN(test_sem_value);

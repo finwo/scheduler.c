@@ -71,6 +71,7 @@ void test_sleep_negative(void);
 void test_sleep_order(void);
 void test_sleep_removed(void);
 
+#if SCHED_HAVE_FDS
 void test_watch_outside(void);
 void test_watch_pipe(void);
 void test_watch_multi(void);
@@ -78,6 +79,7 @@ void test_watch_negative(void);
 void test_watch_clear(void);
 void test_watch_shrink(void);
 void test_watch_pollnval(void);
+#endif
 
 void test_sem_value(void);
 void test_sem_wait(void);

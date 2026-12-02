@@ -82,6 +82,15 @@ void test_threads_sem(void) {
   CHECK(producer.runs == 10);
 }
 
+#else
+
+void test_threads_complete(void) {}
+void test_threads_sem(void) {}
+
+#endif
+
+#if SCHED_PTHREAD && SCHED_HAVE_FDS
+
 typedef struct {
   int fd;
 } ThreadFd;
@@ -135,8 +144,6 @@ void test_threads_fd(void) {
 
 #else
 
-void test_threads_complete(void) {}
-void test_threads_sem(void) {}
 void test_threads_fd(void) {}
 
 #endif

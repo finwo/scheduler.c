@@ -32,6 +32,7 @@ a single-threaded event loop.
 | [example_multi.c](example_multi.c)       | Multiple tasks sharing a context, coordinated shutdown        |
 | [example_sem.c](example_sem.c)           | Semaphore producer and consumer                               |
 | [example_threads.c](example_threads.c)   | Four pthreads running the scheduler, tasks spread across them |
+| [rp2040/](rp2040/)                       | Bare-metal rp2040 firmware, own pico-sdk, AT shell over USB   |
 
 ## Running
 
@@ -44,3 +45,30 @@ a single-threaded event loop.
 ./example_sem        # Producer signals, consumer waits and consumes
 ./example_threads    # Jobs picked up across four worker threads
 ```
+
+## rp2040
+
+`rp2040/` is a bare-metal firmware for the static-table target. It pulls its
+own pico-sdk, builds with cmake, and talks over USB CDC.
+
+```sh
+cd rp2040
+./build.sh
+./flash.sh
+```
+
+`build.sh` clones `pico-sdk/` on first run. `flash.sh` reflashes over USB: it
+sends `AT+BOOTSEL` to the running firmware, waits for the RPI-RP2 volume and
+copies the UF2. Works on macOS and Linux.
+
+Both cores run `sched_main()`. Tasks: an AT shell, a 1 s `tick` (hardware
+alarm waking `__wfe`), a listener parked on a semaphore signalled by the
+HCS300 PWM interrupt on GPIO13, and a task pulsing S0 (GPIO14) high for
+10 ms every 3 s to trigger a transmission.
+
+| Command      | Meaning                       |
+|--------------|-------------------------------|
+| `AT`         | Prints `OK`                   |
+| `AT+RX`      | Prints the PWM edge count     |
+| `AT+RST`     | Reboots                       |
+| `AT+BOOTSEL` | Enters BOOTSEL for reflashing |

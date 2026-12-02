@@ -5,11 +5,20 @@
 
 // Optional bolt-on: include only when semaphores are wanted. The core
 // scheduler does not know this type exists.
+#ifndef SCHED_SEM_WAITERS
+#define SCHED_SEM_WAITERS 2
+#endif
+
 struct sched_sem {
-  int         value;
+  int value;
+  int waiter_count;
+#if SCHED_DYNAMIC_TASK
   sched_task_t **waiters;
-  int         waiter_count;
-  int         waiter_cap;
+  int            waiter_cap;
+#else
+  // Fixed slots. Full means consume returns 0 without parking.
+  sched_task_t *waiters[SCHED_SEM_WAITERS];
+#endif
 };
 
 void sched_sem_init(struct sched_sem *sem, int amount);

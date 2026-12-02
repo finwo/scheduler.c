@@ -5,10 +5,12 @@
 #include "scheduler-internal.h"
 
 void sched_sem_init(struct sched_sem *sem, int amount) {
+#if SCHED_DYNAMIC_TASK
+  sem->waiters    = NULL;
+  sem->waiter_cap = 0;
+#endif
   sem->value        = amount;
-  sem->waiters      = NULL;
   sem->waiter_count = 0;
-  sem->waiter_cap   = 0;
 }
 
 void sched_sem_signal(struct sched_sem *sem, int amount) {
@@ -22,10 +24,12 @@ void sched_sem_signal(struct sched_sem *sem, int amount) {
     task->references--;
   }
   sched_wake();
+#if SCHED_DYNAMIC_TASK
   free(sem->waiters);
-  sem->waiters      = NULL;
+  sem->waiters    = NULL;
+  sem->waiter_cap = 0;
+#endif
   sem->waiter_count = 0;
-  sem->waiter_cap   = 0;
   SCHED_UNLOCK();
 }
 
@@ -46,6 +50,7 @@ int sched_sem_consume(struct sched_sem *sem, int amount) {
     return 0;
   }
 
+#if SCHED_DYNAMIC_TASK
   if (sem->waiter_count == sem->waiter_cap) {
     int         cap     = sem->waiter_cap ? sem->waiter_cap * 2 : 8;
     sched_task_t **waiters = realloc(sem->waiters, (size_t)cap * sizeof(*waiters));
@@ -56,6 +61,12 @@ int sched_sem_consume(struct sched_sem *sem, int amount) {
     sem->waiters    = waiters;
     sem->waiter_cap = cap;
   }
+#else
+  if (sem->waiter_count == SCHED_SEM_WAITERS) {
+    SCHED_UNLOCK();
+    return 0;
+  }
+#endif
   sem->waiters[sem->waiter_count++] = task;
 
   task->references++;

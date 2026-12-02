@@ -1,5 +1,7 @@
 #include "test.h"
 
+#if SCHED_HAVE_FDS
+
 static int g_watch_fd;
 static int g_watch_runs;
 
@@ -248,3 +250,5 @@ void test_watch_pollnval(void) {
   CHECK(g_nval_runs == 2);
   close(p[1]);
 }
+
+#endif  // SCHED_HAVE_FDS
