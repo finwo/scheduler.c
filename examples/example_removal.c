@@ -1,65 +1,53 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/time.h>
 
 #include "src/scheduler.h"
 
 typedef struct {
-  int64_t start;
-  int     ticks;
-  int     removed;
-} ChildCtx;
-
-typedef struct {
-  int64_t   start;
-  int64_t   max_age_ms;
-  ChildCtx *child_ctx;
-  int       ticks;
+  int64_t    started;
+  int64_t    max_age_ms;
+  int64_t    child_started;
+  pt_task_t *child;
+  int        ticks;
 } ParentCtx;
 
 static int child_task(int64_t ts, pt_task_t *task) {
-  ChildCtx *ctx = task->udata;
-  if (ctx->removed) {
-    free(ctx);
-    return SCHED_DONE;
-  }
-  ctx->ticks++;
-  printf("  [child] tick %d  (age: %lld ms)\n", ctx->ticks, (long long)(ts - ctx->start));
-  return SCHED_RUNNING;
+  int64_t started = *(int64_t *)task->udata;
+  printf("  [child] alive (age: %lld ms)\n", (long long)(ts - started));
+  return sched_sleep(500);
 }
 
 static int parent_task(int64_t ts, pt_task_t *task) {
   ParentCtx *ctx = task->udata;
-  ctx->ticks++;
-  int64_t age = ts - ctx->start;
-  printf("[parent] tick %d (elapsed: %lld ms)\n", ctx->ticks, (long long)age);
 
-  if (age >= ctx->max_age_ms) {
-    printf("[parent] child is old enough, signaling it to stop.\n");
-    ctx->child_ctx->removed = 1;
+  if (!ctx->child) {
+    printf("[parent] spawning child.\n");
+    ctx->child_started = sched_now_ms();
+    ctx->child         = sched_create(child_task, &ctx->child_started);
+  }
+
+  ctx->ticks++;
+  printf("[parent] tick %d (elapsed: %lld ms)\n", ctx->ticks, (long long)(ts - ctx->started));
+
+  if (ts - ctx->started >= ctx->max_age_ms) {
+    printf("[parent] child is old enough, removing it.\n");
+    sched_remove(ctx->child);
+    ctx->child = NULL;
     free(ctx);
     return SCHED_DONE;
   }
 
-  return SCHED_RUNNING;
+  return sched_sleep(500);
 }
 
 int main(void) {
-  struct timeval now;
-  gettimeofday(&now, NULL);
-  int64_t ts = (int64_t)now.tv_sec * 1000 + now.tv_usec / 1000;
+  ParentCtx *parent  = calloc(1, sizeof(ParentCtx));
+  parent->started    = sched_now_ms();
+  parent->max_age_ms = 2500;
 
-  ChildCtx *child_ctx = calloc(1, sizeof(ChildCtx));
-  child_ctx->start    = ts;
-
-  ParentCtx *parent_ctx  = calloc(1, sizeof(ParentCtx));
-  parent_ctx->start      = ts;
-  parent_ctx->max_age_ms = 2500;
-  parent_ctx->child_ctx  = child_ctx;
-
-  sched_create(child_task, child_ctx);
-  sched_create(parent_task, parent_ctx);
+  sched_create(parent_task, parent);
   sched_main();
+  sched_shutdown();
 
   printf("Both tasks are gone. Goodbye.\n");
   return 0;

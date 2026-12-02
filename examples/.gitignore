@@ -4,4 +4,5 @@
 /example_periodic
 /example_removal
 /example_sem
+/example_threads
 /*.dSYM/

@@ -1,33 +1,29 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
 
 #include "src/sched-sem.h"
 #include "src/scheduler.h"
 
 typedef struct {
   struct sched_sem sem;
-  int              tokens_produced;
-  int              tokens_consumed;
+  int              produced;
 } ProducerCtx;
 
 typedef struct {
   struct sched_sem *sem;
-  int              *tokens_consumed;
+  int              *consumed;
 } ConsumerCtx;
 
 static int producer(int64_t ts, pt_task_t *task) {
   ProducerCtx *ctx = task->udata;
   (void)ts;
 
+  ctx->produced++;
   sched_sem_signal(&ctx->sem, 1);
-  ctx->tokens_produced++;
+  printf("[producer] token %d\n", ctx->produced);
 
-  if (ctx->tokens_produced >= 10) {
-    printf("Producer done (produced %d tokens)\n", ctx->tokens_produced);
-    return SCHED_DONE;
-  }
-  return SCHED_RUNNING;
+  if (ctx->produced >= 10) return SCHED_DONE;
+  return sched_sleep(100);
 }
 
 static int consumer(int64_t ts, pt_task_t *task) {
@@ -35,23 +31,24 @@ static int consumer(int64_t ts, pt_task_t *task) {
   (void)ts;
 
   sched_sem_wait(ctx->sem);
-  (*ctx->tokens_consumed)++;
 
-  if (*ctx->tokens_consumed >= 10) {
-    printf("Consumer done (consumed %d tokens)\n", *ctx->tokens_consumed);
-    return SCHED_DONE;
-  }
-  return SCHED_RUNNING;
+  (*ctx->consumed)++;
+  printf("[consumer] token %d\n", *ctx->consumed);
+
+  if (*ctx->consumed >= 10) return SCHED_DONE;
+  return SCHED_YIELD;
 }
 
 int main(void) {
-  ProducerCtx producer_ctx    = {.sem = {.value = 0}, .tokens_produced = 0};
-  int         tokens_consumed = 0;
-  ConsumerCtx consumer_ctx    = {.sem = &producer_ctx.sem, .tokens_consumed = &tokens_consumed};
+  ProducerCtx producer_ctx = {.produced = 0};
+  sched_sem_init(&producer_ctx.sem, 0);
+
+  int         consumed     = 0;
+  ConsumerCtx consumer_ctx = {.sem = &producer_ctx.sem, .consumed = &consumed};
 
   sched_create(producer, &producer_ctx);
   sched_create(consumer, &consumer_ctx);
   sched_main();
-
+  sched_shutdown();
   return 0;
 }
