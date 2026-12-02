@@ -12,6 +12,5 @@ static int greet(int64_t ts, pt_task_t *task) {
 int main(void) {
   sched_create(greet, NULL);
   sched_main();
-  sched_shutdown();
   return 0;
 }

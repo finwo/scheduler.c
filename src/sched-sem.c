@@ -18,10 +18,7 @@ void sched_sem_signal(struct sched_sem *sem, int amount) {
   sem->value += amount;
   for (int i = 0; i < sem->waiter_count; i++) {
     pt_task_t *task = sem->waiters[i];
-    if (task->state == TASK_WAITING) {
-      task->state = TASK_RUNNABLE;
-      sched.runnable++;
-    }
+    sched_wake_task(task);
     task->references--;
   }
   sched_wake();

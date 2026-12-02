@@ -74,7 +74,6 @@ int main(void) {
   sched_create(writer_task, ctx);
   sched_create(reader_task, ctx);
   sched_main();
-  sched_shutdown();
 
   free(ctx);
   printf("[main] all done, cleaned up.\n");

@@ -43,11 +43,7 @@ int64_t sched_now_ms(void) {
 // lock held
 static int sched_ensure(void) {
   if (sched.wake[0] >= 0) return 0;
-  if (pipe(sched.wake) < 0) {
-    sched.wake[0] = -1;
-    sched.wake[1] = -1;
-    return -1;
-  }
+  if (pipe(sched.wake) < 0) return -1;
   for (int i = 0; i < 2; i++) {
     int flags = fcntl(sched.wake[i], F_GETFL, 0);
     if (flags >= 0) fcntl(sched.wake[i], F_SETFL, flags | O_NONBLOCK);
@@ -69,20 +65,6 @@ static int sched_find(struct sched_wait *list, int n, int64_t key) {
   while (lo < hi) {
     int mid = (lo + hi) / 2;
     if (list[mid].key < key)
-      lo = mid + 1;
-    else
-      hi = mid;
-  }
-  return lo;
-}
-
-// first index whose key is above key
-static int sched_find_gt(struct sched_wait *list, int n, int64_t key) {
-  int lo = 0;
-  int hi = n;
-  while (lo < hi) {
-    int mid = (lo + hi) / 2;
-    if (list[mid].key <= key)
       lo = mid + 1;
     else
       hi = mid;
@@ -123,8 +105,8 @@ static void sched_wait_add(struct sched_wait **list, int *n, int *cap, int64_t k
   task->references++;
 }
 
-// move a waiting task to runnable; no-op for any other state
-static void sched_wake_task(pt_task_t *task) {
+// Move a waiting task to runnable; no-op for any other state.
+void sched_wake_task(pt_task_t *task) {
   if (task->state != TASK_WAITING) return;
   task->state = TASK_RUNNABLE;
   sched.runnable++;
@@ -138,31 +120,28 @@ static void sched_wait_fire(struct sched_wait *node) {
   node->n = 0;
 }
 
+// swap-remove the task from one wait node
+static void sched_unlist(struct sched_wait *node, pt_task_t *task) {
+  for (int i = 0; i < node->n; i++) {
+    if (node->tasks[i] != task) continue;
+    node->tasks[i] = node->tasks[--node->n];
+    task->references--;
+    break;
+  }
+}
+
 // Pull a dying task out of every index it is listed in.
 static void sched_purge(pt_task_t *task) {
   for (int i = 0; i < task->nfds; i++) {
     int idx = sched_find(sched.fds, sched.fds_n, task->fds[i]);
     if (idx == sched.fds_n || sched.fds[idx].key != task->fds[i]) continue;
-    struct sched_wait *node = &sched.fds[idx];
-    for (int j = 0; j < node->n; j++) {
-      if (node->tasks[j] != task) continue;
-      node->tasks[j] = node->tasks[--node->n];
-      task->references--;
-      break;
-    }
+    sched_unlist(&sched.fds[idx], task);
   }
-  for (int i = 0; i < sched.delays_n; i++) {
-    struct sched_wait *node = &sched.delays[i];
-    for (int j = 0; j < node->n; j++) {
-      if (node->tasks[j] != task) continue;
-      node->tasks[j] = node->tasks[--node->n];
-      task->references--;
-      break;
-    }
-  }
+  for (int i = 0; i < sched.delays_n; i++) sched_unlist(&sched.delays[i], task);
 }
 
 static void sched_mark_free(pt_task_t *task) {
+  if (task->state == TASK_RUNNABLE) sched.runnable--;
   task->state = TASK_FREE;
   sched.live--;
   sched_purge(task);
@@ -273,7 +252,7 @@ static void sched_poll(void) {
     }
   }
 
-  int cut = sched_find_gt(sched.delays, sched.delays_n, sched_now_ms());
+  int cut = sched_find(sched.delays, sched.delays_n, sched_now_ms() + 1);
   for (int i = 0; i < cut; i++) {
     sched_wait_fire(&sched.delays[i]);
     free(sched.delays[i].tasks);
@@ -281,23 +260,6 @@ static void sched_poll(void) {
   if (cut) {
     memmove(&sched.delays[0], &sched.delays[cut], (size_t)(sched.delays_n - cut) * sizeof(*sched.delays));
     sched.delays_n -= cut;
-  }
-  SCHED_UNLOCK();
-}
-
-static void sched_finish(pt_task_t *task, int rc) {
-  SCHED_LOCK();
-  if (task->kill || rc != SCHED_YIELD) {
-    sched_mark_free(task);
-  } else if (task->state == TASK_RUNNING) {
-    if (task->nfds > 0) {
-      for (int i = 0; i < task->nfds; i++) sched_wait_add(&sched.fds, &sched.fds_n, &sched.fds_cap, task->fds[i], task);
-      task->state = TASK_WAITING;
-      sched_wake();
-    } else {
-      task->state = TASK_RUNNABLE;
-      if (sched.runnable++ == 0) sched_wake();
-    }
   }
   SCHED_UNLOCK();
 }
@@ -344,12 +306,11 @@ int sched_remove(pt_task_t *task) {
     SCHED_UNLOCK();
     return 1;
   }
-  if (task->state == TASK_RUNNING) {
-    task->kill = 1;
+  if (task->state == TASK_RUNNING || task->state == TASK_KILLED) {
+    task->state = TASK_KILLED;
     SCHED_UNLOCK();
     return 0;
   }
-  if (task->state == TASK_RUNNABLE) sched.runnable--;
   sched_mark_free(task);
   SCHED_UNLOCK();
   return 0;
@@ -381,64 +342,24 @@ int sched_watch(int *fds) {
   return 0;
 }
 
-int sched_unwatch(void) {
-  return sched_watch(NULL);
-}
-
 int sched_sleep(int64_t ms) {
   if (ms < 0) return SCHED_ERROR;
   pt_task_t *task = sched_current_task;
   if (!task) return SCHED_ERROR;
 
   SCHED_LOCK();
-  sched_wait_add(&sched.delays, &sched.delays_n, &sched.delays_cap, sched_now_ms() + ms, task);
-  task->state = TASK_WAITING;
-  sched_wake();
+  if (task->state != TASK_KILLED) {
+    sched_wait_add(&sched.delays, &sched.delays_n, &sched.delays_cap, sched_now_ms() + ms, task);
+    task->state = TASK_WAITING;
+    sched_wake();
+  }
   SCHED_UNLOCK();
 
   return SCHED_YIELD;
 }
 
-int sched_main(void) {
-  SCHED_LOCK();
-  if (sched_ensure() < 0) {
-    SCHED_UNLOCK();
-    return -1;
-  }
-  sched.threads++;
-
-  for (;;) {
-    if (sched.runnable) {
-      pt_task_t *task = sched_claim();
-      SCHED_UNLOCK();
-      sched_current_task = task;
-      int rc             = task->func(sched_now_ms(), task);
-      sched_current_task = NULL;
-      sched_finish(task, rc);
-      SCHED_LOCK();
-      continue;
-    }
-
-    if (sched.live == 0) break;
-
-    SCHED_UNLOCK();
-    sched_poll();
-    SCHED_LOCK();
-  }
-
-  sched.threads--;
-  sched_wake();
-  SCHED_UNLOCK();
-  return 0;
-}
-
-int sched_shutdown(void) {
-  SCHED_LOCK();
-  if (sched.threads > 0 || sched.live > 0) {
-    SCHED_UNLOCK();
-    return -1;
-  }
-
+// Free everything; lock held, no threads and no live tasks.
+static void sched_cleanup(void) {
   for (int i = 0; i < sched.ntasks; i++) {
     free(sched.tasks[i]->fds);
     free(sched.tasks[i]);
@@ -467,7 +388,54 @@ int sched_shutdown(void) {
   sched.delays_cap = 0;
   sched.wake[0]    = -1;
   sched.wake[1]    = -1;
+}
 
+int sched_main(void) {
+  SCHED_LOCK();
+  if (sched_ensure() < 0) {
+    SCHED_UNLOCK();
+    return -1;
+  }
+  sched.threads++;
+
+  for (;;) {
+    if (sched.runnable) {
+      pt_task_t *task = sched_claim();
+      SCHED_UNLOCK();
+      sched_current_task = task;
+      int rc             = task->func(sched_now_ms(), task);
+      sched_current_task = NULL;
+      SCHED_LOCK();
+
+      // settle the task after its callback: retire, keep parked, or requeue
+      if (task->state == TASK_KILLED || rc != SCHED_YIELD) {
+        sched_mark_free(task);
+      } else if (task->state == TASK_RUNNING) {
+        if (task->nfds > 0) {
+          for (int i = 0; i < task->nfds; i++)
+            sched_wait_add(&sched.fds, &sched.fds_n, &sched.fds_cap, task->fds[i], task);
+          task->state = TASK_WAITING;
+          sched_wake();
+        } else {
+          task->state = TASK_RUNNABLE;
+          if (sched.runnable++ == 0) sched_wake();
+        }
+      }
+      continue;
+    }
+
+    if (sched.live == 0) break;
+
+    SCHED_UNLOCK();
+    sched_poll();
+    SCHED_LOCK();
+  }
+
+  sched.threads--;
+  if (sched.threads == 0)
+    sched_cleanup();
+  else
+    sched_wake();
   SCHED_UNLOCK();
   return 0;
 }

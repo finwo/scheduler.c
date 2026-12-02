@@ -49,6 +49,5 @@ int main(void) {
   sched_create(producer, &producer_ctx);
   sched_create(consumer, &consumer_ctx);
   sched_main();
-  sched_shutdown();
   return 0;
 }

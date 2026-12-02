@@ -73,6 +73,5 @@ int main(void) {
   sched_create(reader_task, rctx);
   sched_create(writer_task, wfd);
   sched_main();
-  sched_shutdown();
   return 0;
 }

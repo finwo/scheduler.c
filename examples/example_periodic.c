@@ -1,6 +1,5 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/time.h>
 
 #include "src/scheduler.h"
 
@@ -26,13 +25,10 @@ static int ticker(int64_t ts, pt_task_t *task) {
 int main(void) {
   TimerCtx *ctx = calloc(1, sizeof(TimerCtx));
 
-  struct timeval now;
-  gettimeofday(&now, NULL);
-  ctx->created_at  = (int64_t)now.tv_sec * 1000 + now.tv_usec / 1000;
+  ctx->created_at  = sched_now_ms();
   ctx->interval_ms = 1000;
 
   sched_create(ticker, ctx);
   sched_main();
-  sched_shutdown();
   return 0;
 }

@@ -43,6 +43,5 @@ int main(void) {
   for (int i = 0; i < WORKERS; i++) pthread_create(&threads[i], NULL, worker, NULL);
   for (int i = 0; i < WORKERS; i++) pthread_join(threads[i], NULL);
 
-  sched_shutdown();
   return 0;
 }

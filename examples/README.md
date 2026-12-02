@@ -23,15 +23,15 @@ a single-threaded event loop.
 
 ## Index
 
-| File | Description |
-|---|---|
-| [example_basic.c](example_basic.c) | Minimal one-shot task, runs once and exits |
-| [example_periodic.c](example_periodic.c) | Timed task using `sched_sleep`, prints every second |
-| [example_io.c](example_io.c) | I/O monitoring on a pipe, parks on the read end |
-| [example_removal.c](example_removal.c) | Parent task spawns a child, then removes it after a delay |
-| [example_multi.c](example_multi.c) | Multiple tasks sharing a context, coordinated shutdown |
-| [example_sem.c](example_sem.c) | Semaphore producer and consumer |
-| [example_threads.c](example_threads.c) | Four pthreads running the scheduler, tasks spread across them |
+| File                                     | Description                                                   |
+|------------------------------------------|---------------------------------------------------------------|
+| [example_basic.c](example_basic.c)       | Minimal one-shot task, runs once and exits                    |
+| [example_periodic.c](example_periodic.c) | Timed task using `sched_sleep`, prints every second           |
+| [example_io.c](example_io.c)             | I/O monitoring on a pipe, parks on the read end               |
+| [example_removal.c](example_removal.c)   | Parent task spawns a child, then removes it after a delay     |
+| [example_multi.c](example_multi.c)       | Multiple tasks sharing a context, coordinated shutdown        |
+| [example_sem.c](example_sem.c)           | Semaphore producer and consumer                               |
+| [example_threads.c](example_threads.c)   | Four pthreads running the scheduler, tasks spread across them |
 
 ## Running
 

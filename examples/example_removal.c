@@ -47,7 +47,6 @@ int main(void) {
 
   sched_create(parent_task, parent);
   sched_main();
-  sched_shutdown();
 
   printf("Both tasks are gone. Goodbye.\n");
   return 0;

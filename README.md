@@ -1,9 +1,6 @@
-# scheduler - Minimal Cooperative Task Scheduler in C
+# scheduler
 
-A lightweight scheduler for Unix-like systems. Every task is a virtual
-thread: it runs until it returns, and parks itself on file descriptors,
-deadlines or semaphores. Any number of system threads can run the
-scheduler and pick up tasks.
+A lightweight cooperative event-loop scheduler. Thread-safe, I/O multiplexing, basic timers included
 
 ```c
 #include "src/scheduler.h"
@@ -18,27 +15,20 @@ static int greet(int64_t ts, pt_task_t *task) {
 int main(void) {
   sched_create(greet, NULL);
   sched_main();
-  sched_shutdown();
   return 0;
 }
 ```
 
-Compile and run:
-
 ```sh
 gcc -o greet examples/example_basic.c src/scheduler.c && ./greet
-# Hello, world!
 ```
 
 ## Features
 
-- **Cooperative multitasking**: many tasks on one thread, no per-task stacks
-- **Optional threading**: any number of system threads pick up tasks with `-pthread`
-- **Event driven I/O**: tasks park on file descriptors and wake when they are ready
-- **Timers**: park a task for a number of milliseconds, no polling
-- **Semaphores**: optional module for signalling between tasks and threads
-- **No dependencies**: C99 and `poll(2)`, pthreads optional
-- **Small**: one core source file
+- Tasks on one thread, no per-task stacks
+- Optional multithreading with `-pthread`
+- Optional semaphores
+- C99 and `poll(2)`, no other dependencies
 
 ## Installation
 
@@ -54,7 +44,7 @@ dep add finwo/scheduler
 git submodule add https://github.com/finwo/scheduler.c.git scheduler
 ```
 
-Include `scheduler/config.mk` from your Makefile and add the include path.
+Include `scheduler/export.mk` from your Makefile and add the include path.
 
 ### Manual
 
@@ -64,23 +54,18 @@ use semaphores.
 
 ## Building
 
-Requires C99 with thread-local storage support: every C11 compiler has
-`_Thread_local`, GCC and Clang provide `__thread`. pthreads are enabled
-automatically when compiling with `-pthread` (or any build that defines
-`_REENTRANT`). Override with:
-
-- `-DSCHED_USE_PTHREAD`: force pthread support on
-- `-DSCHED_NO_PTHREAD`: force it off, single threaded only
+Requires C99 with TLS support (`__thread` on GCC/Clang). `-pthread` enables
+multithreading; `-DSCHED_NO_PTHREAD` forces it off.
 
 ## API Reference
 
 ### Status Codes
 
-| Macro | Value | Meaning |
-|---|---|---|
-| `SCHED_YIELD` | 0 | Task yields; it will be run again when its next wait condition is met |
-| `SCHED_DONE` | 1 | Task finished; the scheduler frees it |
-| `SCHED_ERROR` | 2 | Task failed; the scheduler frees it |
+| Macro         | Value | Meaning                                         |
+|---------------|-------|-------------------------------------------------|
+| `SCHED_YIELD` | 0     | Yield; run again when the wait condition is met |
+| `SCHED_DONE`  | 1     | Finished; the scheduler frees the task          |
+| `SCHED_ERROR` | 2     | Failed; the scheduler frees the task            |
 
 ### Task callback
 
@@ -88,10 +73,8 @@ automatically when compiling with `-pthread` (or any build that defines
 typedef int (*pt_task_fn)(int64_t timestamp, pt_task_t *task);
 ```
 
-`timestamp` is the current time in milliseconds since epoch. `task` is the
-task handle, `task->udata` is whatever was passed to `sched_create`.
-Inside the callback, `sched_current_task` refers to the same task; the
-task-scoped helpers below use it implicitly.
+`timestamp` is the current time in milliseconds since epoch. `task->udata`
+is whatever was passed to `sched_create`.
 
 ### `sched_create`
 
@@ -99,9 +82,8 @@ task-scoped helpers below use it implicitly.
 pt_task_t *sched_create(pt_task_fn fn, void *udata);
 ```
 
-Register a task. It becomes runnable immediately and is picked up in
-round-robin order. Returns the handle, or NULL when `fn` is NULL or on
-allocation failure.
+Add a task. It runs immediately, in round-robin order. Returns NULL on a
+null callback or allocation failure.
 
 ### `sched_remove`
 
@@ -109,11 +91,8 @@ allocation failure.
 int sched_remove(pt_task_t *task);
 ```
 
-Remove a task. Safe from inside the task's own callback and from any
-thread, including removing a task that is currently running on another
-thread. Returns 0 on success, 1 when the task already exited.
-
-The handle is invalid once the task has exited or is removed.
+Remove a task. Safe from any thread and from the task's own callback.
+Returns 1 if it already exited. The handle is invalid afterwards.
 
 ### `sched_main`
 
@@ -121,37 +100,27 @@ The handle is invalid once the task has exited or is removed.
 int sched_main(void);
 ```
 
-Run the scheduler. Callable from any number of threads at once; each
-claims and executes tasks, and every caller returns once no live task
-remains, or -1 when the wake pipe cannot be created.
+Run tasks from any number of threads. Each returns when no tasks remain;
+the last one frees the scheduler state. Returns -1 if the wake pipe cannot
+be created.
 
-When nothing is runnable, idle threads block in `poll()` over the watched
-fds and the next deadline. A wake byte, written only while threads are
-idle, releases all of them.
-
-### `sched_watch` / `sched_unwatch`
+### `sched_watch`
 
 ```c
 int sched_watch(int *fds);
-int sched_unwatch(void);
 ```
 
-Park the current task until one of the fds is readable. The array format
-is `[count, fd1, ..., fdN]`, negative entries are skipped, and the array is
-copied. `sched_unwatch()` clears the interest set.
-
-Watching takes effect at the task's next yield. Returning `SCHED_YIELD`
-from the callback with watched fds parks the task automatically.
+Park the current task until one of the fds is readable. Format is
+`[count, fd1, ..., fdN]`, negative entries are skipped and the array is
+copied. Pass NULL to clear the set. Returns -1 outside a callback.
 
 ```c
 static int reader(int64_t ts, pt_task_t *task) {
   int fds[2] = {1, ctx->fd};
   sched_watch(fds);
-  return SCHED_YIELD;   // runs again when ctx->fd is readable
+  return SCHED_YIELD;
 }
 ```
-
-Calling either outside a task callback returns -1.
 
 ### `sched_sleep`
 
@@ -159,15 +128,9 @@ Calling either outside a task callback returns -1.
 int sched_sleep(int64_t ms);
 ```
 
-Park the current task for `ms` milliseconds and return `SCHED_YIELD`, so
-a timed wait is the whole callback body:
-
-```c
-return sched_sleep(1000);
-```
-
-Returns `SCHED_ERROR` for a negative delay or when called outside a
-callback.
+Park the current task for `ms` milliseconds. Returns `SCHED_YIELD`, so use
+it as `return sched_sleep(1000);`. Returns `SCHED_ERROR` on a negative
+delay or outside a callback.
 
 ### `sched_now_ms`
 
@@ -175,24 +138,11 @@ callback.
 int64_t sched_now_ms(void);
 ```
 
-Current time in milliseconds since epoch, the same clock the scheduler
-passes to callbacks.
-
-### `sched_shutdown`
-
-```c
-int sched_shutdown(void);
-```
-
-Free all scheduler state and reset it, so a later `sched_create` starts a
-fresh scheduler in the same process. Returns -1 while live tasks exist or
-a thread is inside `sched_main()`.
+Milliseconds since epoch, the same clock as the callback timestamp.
 
 ## Semaphores
 
-A bolt-on in `src/sched-sem.c`, include `src/sched-sem.h` when you want
-them. Semaphores are process-wide and may be waited on and signaled from
-any thread.
+A bolt-on in `src/sched-sem.c`.
 
 ```c
 #include "src/sched-sem.h"
@@ -201,84 +151,39 @@ struct sched_sem sem;
 sched_sem_init(&sem, 0);
 ```
 
-| Function | Meaning |
-|---|---|
-| `sched_sem_signal(sem, amount)` | Add units, wake all current waiters |
+| Function                         | Meaning                                                            |
+|----------------------------------|--------------------------------------------------------------------|
+| `sched_sem_signal(sem, amount)`  | Add units, wake all current waiters                                |
 | `sched_sem_consume(sem, amount)` | Take up to `amount` units; parks the task and returns 0 when empty |
-| `sched_sem_wait(sem)` | Macro: consume 1 unit, or yield with `SCHED_YIELD` |
-
-Waiting tasks re-check on wake and sign up again when the signal did not
-cover them:
+| `sched_sem_wait(sem)`            | Consume 1 unit, or yield                                           |
 
 ```c
 static int consumer(int64_t ts, pt_task_t *task) {
   sched_sem_wait(&ctx->sem);
-  // consumed one unit here
   return SCHED_YIELD;
 }
 ```
 
-Semaphores may be signaled from any thread. Do not signal one after
-`sched_shutdown()` while it still references tasks from that scheduler
-run.
-
 ## Examples
 
-| Example | Demonstrates |
-|---|---|
-| [example_basic.c](examples/example_basic.c) | Minimal one-shot task |
-| [example_periodic.c](examples/example_periodic.c) | Timed task with `sched_sleep` |
-| [example_io.c](examples/example_io.c) | I/O wait on a pipe |
-| [example_removal.c](examples/example_removal.c) | A task spawning and removing its child |
-| [example_multi.c](examples/example_multi.c) | Multiple tasks sharing state |
-| [example_sem.c](examples/example_sem.c) | Semaphore producer and consumer |
-| [example_threads.c](examples/example_threads.c) | Four system threads picking up tasks |
+| Example                                           | Demonstrates                           |
+|---------------------------------------------------|----------------------------------------|
+| [example_basic.c](examples/example_basic.c)       | Minimal one-shot task                  |
+| [example_periodic.c](examples/example_periodic.c) | Timed task with `sched_sleep`          |
+| [example_io.c](examples/example_io.c)             | I/O wait on a pipe                     |
+| [example_removal.c](examples/example_removal.c)   | A task spawning and removing its child |
+| [example_multi.c](examples/example_multi.c)       | Multiple tasks sharing state           |
+| [example_sem.c](examples/example_sem.c)           | Semaphore producer and consumer        |
+| [example_threads.c](examples/example_threads.c)   | Four system threads picking up tasks   |
 
-Build them with `make -C examples`.
+Build with `make -C examples`.
 
 ## Architecture
 
-One scheduler per process:
-
-- **Task list**: an array plus a round-robin cursor.
-- **States**: `RUNNABLE`, `RUNNING`, `WAITING`, `FREE`, and the state alone says whether a task is parked.
-- **Runnable counter**: the claim scan only runs while it is non-zero.
-- **Live counter**: `sched_main` returns when it reaches zero.
-- **Wait index**: sorted arrays of `{key, tasks[]}`, binary searched, every entry holding a reference on its task.
-- **Idle polling**: idle threads block in `poll()` over the fd index and the next deadline.
-- **Workers**: claim under the lock, run and update state outside it.
-- **Waking**: woken tasks always re-enter their callback from the top, so redundant wakeups are expected.
-- **Freeing**: the claim loop releases a `FREE` slot once its references reach zero.
-
-The entire scheduling state is behind one mutex. Callbacks run in parallel
-across threads; scheduling decisions are serialized, which keeps the
-critical sections short.
-
-## Memory Management
-
-| Who allocates | Who frees | Notes |
-|---|---|---|
-| `pt_task_t` | scheduler | Freed after the task exits and no semaphore references it |
-| `task->udata` | caller | The scheduler never touches it |
-| `struct sched_sem` and its waits | caller / scheduler | The semaphore is caller-owned; its waiter array is internal |
-
-## Threading contract
-
-- Any number of threads may call `sched_main()`; each returns when the task
-  list drains
-- `sched_watch`, `sched_unwatch` and `sched_sleep` only work inside the
-  task's own callback
-- `sched_create` and `sched_remove` may be called from any thread
-- Everything else is safe to call concurrently
-
-## Limitations
-
-- **One task universe per process.** Logical programs sharing a binary share the task list, the worker threads and the "returns when empty" condition. `sched_shutdown` is available for tests that need a fresh start.
-- **Cooperative.** A callback that blocks or spins stalls one worker; nothing preempts it.
-- **No priorities.** All runnable tasks are picked up in round-robin order.
-- **Blocking syscalls in callbacks** hold a worker, so use the watch helpers instead of blocking reads.
+- Task array with a round-robin cursor; states are `RUNNABLE`, `RUNNING`, `WAITING`, `KILLED` and `FREE`.
+- Sorted fd and deadline indexes, binary searched. Entries hold references on their task.
+- Idle threads poll the fd index and the next deadline. The claim loop frees `FREE` slots at zero references.
 
 ## License
 
-See [LICENSE.md](LICENSE.md). ISC-style license, free to use, copy,
-modify and distribute with attribution.
+See [LICENSE.md](LICENSE.md). FGPL license.

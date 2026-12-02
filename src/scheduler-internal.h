@@ -5,6 +5,10 @@
 
 #include "scheduler.h"
 
+#if SCHED_PTHREAD
+#include <pthread.h>
+#endif
+
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 #define SCHED_TLS _Thread_local
 #elif defined(_MSC_VER)
@@ -16,7 +20,8 @@
 #define TASK_RUNNABLE 0
 #define TASK_RUNNING  1
 #define TASK_WAITING  2
-#define TASK_FREE     3
+#define TASK_KILLED   3
+#define TASK_FREE     4
 
 // Sorted by key: a file descriptor in the fd index, a deadline in the
 // delay index. Every listed entry holds a reference on the task.
@@ -55,6 +60,9 @@ extern struct sched_state sched;
 
 // Task currently executing on this thread, around each callback.
 extern SCHED_TLS pt_task_t *sched_current_task;
+
+// Move a waiting task to runnable; no-op for any other state.
+void sched_wake_task(pt_task_t *task);
 
 #if SCHED_PTHREAD
 #define SCHED_LOCK()   pthread_mutex_lock(&sched.lock)
