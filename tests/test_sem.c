@@ -35,8 +35,8 @@ static int sem_producer(int64_t ts, sched_task_t *task) {
 void test_sem_wait(void) {
   sched_sem_init(&g_sem, 0);
   g_sem_runs = 0;
-  sched_create(sem_consumer, NULL);
-  sched_create(sem_producer, NULL);
+  sched_create(NULL, sem_consumer, NULL);
+  sched_create(NULL, sem_producer, NULL);
   sched_main();
   CHECK(g_sem_runs == 1);
 }
@@ -61,9 +61,9 @@ static int sem_producer2(int64_t ts, sched_task_t *task) {
 void test_sem_multi(void) {
   sched_sem_init(&g_sem, 0);
   g_sem_runs2 = 0;
-  sched_create(sem_consumer2, NULL);
-  sched_create(sem_consumer2, NULL);
-  sched_create(sem_producer2, NULL);
+  sched_create(NULL, sem_consumer2, NULL);
+  sched_create(NULL, sem_consumer2, NULL);
+  sched_create(NULL, sem_producer2, NULL);
   sched_main();
   CHECK(g_sem_runs2 == 2);
 }

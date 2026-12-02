@@ -10,7 +10,7 @@ static int greet(int64_t ts, sched_task_t *task) {
 }
 
 int main(void) {
-  sched_create(greet, NULL);
+  sched_create(NULL, greet, NULL);
   sched_main();
   return 0;
 }

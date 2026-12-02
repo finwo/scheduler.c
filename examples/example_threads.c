@@ -36,7 +36,7 @@ int main(void) {
   for (int i = 0; i < JOBS; i++) {
     Job *j = calloc(1, sizeof(Job));
     j->id  = i;
-    sched_create(job, j);
+    sched_create(NULL, job, j);
   }
 
   pthread_t threads[WORKERS];

@@ -28,7 +28,7 @@ int main(void) {
   ctx->created_at  = sched_now_ms();
   ctx->interval_ms = 1000;
 
-  sched_create(ticker, ctx);
+  sched_create(NULL, ticker, ctx);
   sched_main();
   return 0;
 }

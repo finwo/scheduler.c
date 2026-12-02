@@ -27,7 +27,7 @@ void test_threads_complete(void) {
   pthread_t workers[WORKERS];
 
   memset(jobs, 0, sizeof(jobs));
-  for (int i = 0; i < JOBS; i++) sched_create(thread_job, &jobs[i]);
+  for (int i = 0; i < JOBS; i++) sched_create(NULL, thread_job, &jobs[i]);
   for (int i = 0; i < WORKERS; i++) CHECK(pthread_create(&workers[i], NULL, thread_main, NULL) == 0);
   for (int i = 0; i < WORKERS; i++) CHECK(pthread_join(workers[i], NULL) == 0);
   for (int i = 0; i < JOBS; i++) CHECK(jobs[i].runs == 4);
@@ -71,8 +71,8 @@ void test_threads_sem(void) {
   pthread_t      workers[WORKERS];
 
   sched_sem_init(&g_th_sem, 0);
-  for (int i = 0; i < 2; i++) sched_create(thread_consumer, &consumers[i]);
-  sched_create(thread_producer, &producer);
+  for (int i = 0; i < 2; i++) sched_create(NULL, thread_consumer, &consumers[i]);
+  sched_create(NULL, thread_producer, &producer);
 
   for (int i = 0; i < WORKERS; i++) CHECK(pthread_create(&workers[i], NULL, thread_main, NULL) == 0);
   for (int i = 0; i < WORKERS; i++) CHECK(pthread_join(workers[i], NULL) == 0);
@@ -116,7 +116,7 @@ void test_threads_fd(void) {
     CHECK(test_pipe(p) == 0);
     for (int i = 0; i < FD_WATCH_TASKS; i++) {
       fds[i].fd = p[0];
-      tasks[i]  = sched_create(thread_fd_watch, &fds[i]);
+      tasks[i]  = sched_create(NULL, thread_fd_watch, &fds[i]);
       CHECK(tasks[i] != NULL);
     }
     for (int i = 0; i < WORKERS; i++) CHECK(pthread_create(&workers[i], NULL, thread_main, NULL) == 0);

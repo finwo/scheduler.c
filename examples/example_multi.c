@@ -71,8 +71,8 @@ int main(void) {
   ctx->fds_reader[0] = 1;
   ctx->fds_reader[1] = ctx->reader_fd;
 
-  sched_create(writer_task, ctx);
-  sched_create(reader_task, ctx);
+  sched_create(NULL, writer_task, ctx);
+  sched_create(NULL, reader_task, ctx);
   sched_main();
 
   free(ctx);

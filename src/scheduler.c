@@ -178,18 +178,32 @@ static void sched_poll(void) {
   SCHED_UNLOCK();
 }
 
-sched_task_t *sched_create(sched_task_fn fn, void *udata) {
-  if (!fn) return NULL;
+sched_task_t *sched_create(sched_setup_fn setup, sched_loop_fn loop, void *udata) {
+  if (!setup && !loop) return NULL;
 
   sched_task_t *task = calloc(1, sizeof(*task));
   if (!task) return NULL;
-  task->func  = fn;
+  task->fn    = loop;
   task->udata = udata;
   task->state = TASK_RUNNABLE;
+
+  int rc = SCHED_YIELD;
+  if (setup) {
+    sched_task_t *saved = sched_current_task;
+    sched_current_task  = task;
+    rc                  = setup(sched_now_ms(), task);
+    sched_current_task  = saved;
+    if (rc < 0) {
+      free(task->fds);
+      free(task);
+      return NULL;
+    }
+  }
 
   SCHED_LOCK();
   if (sched_ensure() < 0) {
     SCHED_UNLOCK();
+    free(task->fds);
     free(task);
     return NULL;
   }
@@ -198,6 +212,7 @@ sched_task_t *sched_create(sched_task_fn fn, void *udata) {
     sched_task_t **tasks = realloc(sched.tasks, (size_t)cap * sizeof(*tasks));
     if (!tasks) {
       SCHED_UNLOCK();
+      free(task->fds);
       free(task);
       return NULL;
     }
@@ -206,7 +221,14 @@ sched_task_t *sched_create(sched_task_fn fn, void *udata) {
   }
   sched.tasks[sched.ntasks++] = task;
   sched.live++;
-  sched_wake();
+
+  if (!loop || rc != SCHED_YIELD) {
+    sched_mark_free(task);
+  } else {
+    int park    = task->nfds > 0 || task->deadline != 0;
+    task->state = park ? TASK_WAITING : TASK_RUNNABLE;
+    sched_wake();
+  }
   SCHED_UNLOCK();
 
   return task;
@@ -309,7 +331,7 @@ int sched_main(void) {
       SCHED_UNLOCK();
 
       sched_current_task = task;
-      int rc             = task->func(sched_now_ms(), task);
+      int rc             = task->fn(sched_now_ms(), task);
       sched_current_task = NULL;
 
       SCHED_LOCK();

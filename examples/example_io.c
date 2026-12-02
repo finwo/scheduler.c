@@ -70,8 +70,8 @@ int main(void) {
   rctx->fds[0]    = 1;
   rctx->fds[1]    = rctx->pipe_fd;
 
-  sched_create(reader_task, rctx);
-  sched_create(writer_task, wfd);
+  sched_create(NULL, reader_task, rctx);
+  sched_create(NULL, writer_task, wfd);
   sched_main();
   return 0;
 }

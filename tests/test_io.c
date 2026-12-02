@@ -29,7 +29,7 @@ void test_watch_pipe(void) {
   g_watch_fd   = p[0];
   g_watch_runs = 0;
   CHECK(write(p[1], "X", 1) == 1);
-  sched_create(io_watch, NULL);
+  sched_create(NULL, io_watch, NULL);
   CHECK(sched_main() == 0);
   CHECK(g_watch_runs == 2);
   close(p[0]);
@@ -71,7 +71,7 @@ void test_watch_multi(void) {
   g_multi_b   = pb[0];
   g_multi_runs = 0;
   CHECK(write(pb[1], "B", 1) == 1);
-  sched_create(io_multi, NULL);
+  sched_create(NULL, io_multi, NULL);
   sched_main();
   CHECK(g_multi_runs == 2);
   close(pa[0]);
@@ -102,7 +102,7 @@ void test_watch_negative(void) {
   g_neg_fd   = p[0];
   g_neg_runs = 0;
   CHECK(write(p[1], "N", 1) == 1);
-  sched_create(io_negative, NULL);
+  sched_create(NULL, io_negative, NULL);
   sched_main();
   CHECK(g_neg_runs == 2);
   close(p[0]);
@@ -134,7 +134,7 @@ void test_watch_clear(void) {
   g_clear_fd   = p[0];
   g_clear_runs = 0;
   CHECK(write(p[1], "C", 1) == 1);
-  sched_create(io_clear, NULL);
+  sched_create(NULL, io_clear, NULL);
   sched_main();
   CHECK(g_clear_runs == 3);
   close(p[0]);
@@ -198,9 +198,9 @@ void test_watch_shrink(void) {
   g_sh_elapsed = 0;
   CHECK(write(g_sh_b[1], "B", 1) == 1);
 
-  sched_create(io_shrink_watch, NULL);
-  sched_create(io_shrink_write_a, NULL);
-  sched_create(io_shrink_write_c, NULL);
+  sched_create(NULL, io_shrink_watch, NULL);
+  sched_create(NULL, io_shrink_write_a, NULL);
+  sched_create(NULL, io_shrink_write_c, NULL);
   sched_main();
 
   CHECK(g_sh_runs == 3);
@@ -242,8 +242,8 @@ void test_watch_pollnval(void) {
   g_nval_fd    = p[0];
   g_nval_runs  = 0;
   g_nval_close = 0;
-  sched_create(io_nval_watch, NULL);
-  sched_create(io_nval_close, NULL);
+  sched_create(NULL, io_nval_watch, NULL);
+  sched_create(NULL, io_nval_close, NULL);
   sched_main();
   CHECK(g_nval_runs == 2);
   close(p[1]);

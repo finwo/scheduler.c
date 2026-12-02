@@ -11,7 +11,7 @@ static int timer_zero(int64_t ts, sched_task_t *task) {
 
 void test_sleep_zero(void) {
   g_zero_runs = 0;
-  sched_create(timer_zero, NULL);
+  sched_create(NULL, timer_zero, NULL);
   sched_main();
   CHECK(g_zero_runs == 2);
 }
@@ -32,7 +32,7 @@ static int timer_elapsed(int64_t ts, sched_task_t *task) {
 
 void test_sleep_elapsed(void) {
   g_elapsed_runs = 0;
-  sched_create(timer_elapsed, NULL);
+  sched_create(NULL, timer_elapsed, NULL);
   sched_main();
   CHECK(g_elapsed_runs == 2);
 }
@@ -46,7 +46,7 @@ static int timer_negative_inside(int64_t ts, sched_task_t *task) {
 
 void test_sleep_negative(void) {
   CHECK(sched_sleep(-1) == SCHED_ERROR);
-  sched_create(timer_negative_inside, NULL);
+  sched_create(NULL, timer_negative_inside, NULL);
   sched_main();
 }
 
@@ -65,7 +65,7 @@ static int timer_order(int64_t ts, sched_task_t *task) {
 void test_sleep_order(void) {
   g_torder_n = 0;
   memset(g_truns, 0, sizeof(g_truns));
-  for (int i = 1; i <= 3; i++) sched_create(timer_order, (void *)(intptr_t)i);
+  for (int i = 1; i <= 3; i++) sched_create(NULL, timer_order, (void *)(intptr_t)i);
   sched_main();
   CHECK(g_torder_n == 3);
   CHECK(g_torder[0] == 3);
@@ -95,8 +95,8 @@ static int timer_killer(int64_t ts, sched_task_t *task) {
 void test_sleep_removed(void) {
   g_sleep_victim_runs = 0;
   g_sleep_killer_runs = 0;
-  g_sleep_victim      = sched_create(timer_victim, NULL);
-  sched_create(timer_killer, NULL);
+  g_sleep_victim      = sched_create(NULL, timer_victim, NULL);
+  sched_create(NULL, timer_killer, NULL);
   sched_main();
   CHECK(g_sleep_victim_runs == 1);
 }

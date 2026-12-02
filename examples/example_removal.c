@@ -23,7 +23,7 @@ static int parent_task(int64_t ts, sched_task_t *task) {
   if (!ctx->child) {
     printf("[parent] spawning child.\n");
     ctx->child_started = sched_now_ms();
-    ctx->child         = sched_create(child_task, &ctx->child_started);
+    ctx->child         = sched_create(NULL, child_task, &ctx->child_started);
   }
 
   ctx->ticks++;
@@ -45,7 +45,7 @@ int main(void) {
   parent->started    = sched_now_ms();
   parent->max_age_ms = 2500;
 
-  sched_create(parent_task, parent);
+  sched_create(NULL, parent_task, parent);
   sched_main();
 
   printf("Both tasks are gone. Goodbye.\n");

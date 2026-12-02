@@ -13,7 +13,7 @@ static int greet(int64_t ts, sched_task_t *task) {
 }
 
 int main(void) {
-  sched_create(greet, NULL);
+  sched_create(NULL, greet, NULL);
   sched_main();
   return 0;
 }
@@ -67,23 +67,29 @@ multithreading; `-DSCHED_NO_PTHREAD` forces it off.
 | `SCHED_DONE`  | 1     | Finished; the scheduler frees the task          |
 | `SCHED_ERROR` | 2     | Failed; the scheduler frees the task            |
 
-### Task callback
+### Setup and loop
 
 ```c
-typedef int (*sched_task_fn)(int64_t timestamp, sched_task_t *task);
+typedef int (*sched_setup_fn)(int64_t timestamp, sched_task_t *task);
+typedef int (*sched_loop_fn)(int64_t timestamp, sched_task_t *task);
 ```
 
 `timestamp` is the current time in milliseconds since epoch. `task->udata`
-is whatever was passed to `sched_create`.
+is whatever was passed to `sched_create`. `setup` runs once, `loop` runs
+until it returns non-zero.
 
 ### `sched_create`
 
 ```c
-sched_task_t *sched_create(sched_task_fn fn, void *udata);
+sched_task_t *sched_create(sched_setup_fn setup, sched_loop_fn loop,
+                           void *udata);
 ```
 
-Add a task. It runs immediately, in round-robin order. Returns NULL on a
-null callback or allocation failure.
+Add a task. At least one of `setup`/`loop` is required. `setup` runs inside
+this call with `sched_current_task` set to the new task; a return below 0
+aborts. `SCHED_DONE`, `SCHED_ERROR` or a missing `loop` queues the task
+retired, so `loop` never runs. Returns NULL on an abort or allocation
+failure.
 
 ### `sched_remove`
 

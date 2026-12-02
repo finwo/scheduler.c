@@ -46,8 +46,8 @@ int main(void) {
   int         consumed     = 0;
   ConsumerCtx consumer_ctx = {.sem = &producer_ctx.sem, .consumed = &consumed};
 
-  sched_create(producer, &producer_ctx);
-  sched_create(consumer, &consumer_ctx);
+  sched_create(NULL, producer, &producer_ctx);
+  sched_create(NULL, consumer, &consumer_ctx);
   sched_main();
   return 0;
 }

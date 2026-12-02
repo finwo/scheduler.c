@@ -19,11 +19,12 @@
 typedef struct sched_task sched_task_t;
 
 // One task == one virtual thread.
-typedef int (*sched_task_fn)(int64_t timestamp, sched_task_t *task);
+typedef int (*sched_setup_fn)(int64_t timestamp, sched_task_t *task);
+typedef int (*sched_loop_fn)(int64_t timestamp, sched_task_t *task);
 
 struct sched_task {
-  sched_task_fn func;   // public
-  void      *udata;  // public
+  sched_loop_fn fn;     // public
+  void         *udata;  // public
 
   // internal. Handle invalid once the task exits or is removed.
   int     state;
@@ -33,7 +34,9 @@ struct sched_task {
   int     nfds;
 };
 
-sched_task_t *sched_create(sched_task_fn fn, void *udata);
+// setup runs here as sched_current_task, before the task is queued. rc < 0
+// aborts. SCHED_DONE/SCHED_ERROR or no loop queues the task retired.
+sched_task_t *sched_create(sched_setup_fn setup, sched_loop_fn loop, void *udata);
 
 // Safe from inside the task's own callback and from any thread. 0 on
 // success, 1 if not found.
