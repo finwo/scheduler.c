@@ -16,7 +16,7 @@ typedef struct {
   char buf[BUF_SIZE];
 } SharedCtx;
 
-static int reader_task(int64_t ts, pt_task_t *task) {
+static int reader_task(int64_t ts, sched_task_t *task) {
   SharedCtx *ctx = task->udata;
   (void)ts;
 
@@ -40,7 +40,7 @@ static int reader_task(int64_t ts, pt_task_t *task) {
   return SCHED_YIELD;
 }
 
-static int writer_task(int64_t ts, pt_task_t *task) {
+static int writer_task(int64_t ts, sched_task_t *task) {
   SharedCtx *ctx = task->udata;
   (void)ts;
 

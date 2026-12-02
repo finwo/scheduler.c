@@ -16,27 +16,28 @@
 #define SCHED_PTHREAD 0
 #endif
 
-typedef struct pt_task pt_task_t;
+typedef struct sched_task sched_task_t;
 
 // One task == one virtual thread.
-typedef int (*pt_task_fn)(int64_t timestamp, pt_task_t *task);
+typedef int (*sched_task_fn)(int64_t timestamp, sched_task_t *task);
 
-struct pt_task {
-  pt_task_fn func;   // public
+struct sched_task {
+  sched_task_fn func;   // public
   void      *udata;  // public
 
   // internal. Handle invalid once the task exits or is removed.
-  int  state;
-  int  nfds;
-  int *fds;
-  int  references;  // wait entries and bolt-ons holding this task
+  int     state;
+  int     references;  // bolt-ons holding this task
+  int64_t deadline;    // >0 deadline, -1 no timeout, 0 not parked
+  int    *fds;
+  int     nfds;
 };
 
-pt_task_t *sched_create(pt_task_fn fn, void *udata);
+sched_task_t *sched_create(sched_task_fn fn, void *udata);
 
 // Safe from inside the task's own callback and from any thread. 0 on
 // success, 1 if not found.
-int sched_remove(pt_task_t *task);
+int sched_remove(sched_task_t *task);
 
 // Callable from any number of threads; every caller returns once no live
 // task remains, and the last one frees the scheduler state.

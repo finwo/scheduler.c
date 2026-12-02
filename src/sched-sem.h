@@ -7,7 +7,7 @@
 // scheduler does not know this type exists.
 struct sched_sem {
   int         value;
-  pt_task_t **waiters;
+  sched_task_t **waiters;
   int         waiter_count;
   int         waiter_cap;
 };

@@ -7,17 +7,17 @@ typedef struct {
   int64_t    started;
   int64_t    max_age_ms;
   int64_t    child_started;
-  pt_task_t *child;
+  sched_task_t *child;
   int        ticks;
 } ParentCtx;
 
-static int child_task(int64_t ts, pt_task_t *task) {
+static int child_task(int64_t ts, sched_task_t *task) {
   int64_t started = *(int64_t *)task->udata;
   printf("  [child] alive (age: %lld ms)\n", (long long)(ts - started));
   return sched_sleep(500);
 }
 
-static int parent_task(int64_t ts, pt_task_t *task) {
+static int parent_task(int64_t ts, sched_task_t *task) {
   ParentCtx *ctx = task->udata;
 
   if (!ctx->child) {

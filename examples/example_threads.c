@@ -12,7 +12,7 @@ typedef struct {
   int runs;
 } Job;
 
-static int job(int64_t ts, pt_task_t *task) {
+static int job(int64_t ts, sched_task_t *task) {
   Job *j = task->udata;
   (void)ts;
 

@@ -14,7 +14,7 @@ typedef struct {
   int              *consumed;
 } ConsumerCtx;
 
-static int producer(int64_t ts, pt_task_t *task) {
+static int producer(int64_t ts, sched_task_t *task) {
   ProducerCtx *ctx = task->udata;
   (void)ts;
 
@@ -26,7 +26,7 @@ static int producer(int64_t ts, pt_task_t *task) {
   return sched_sleep(100);
 }
 
-static int consumer(int64_t ts, pt_task_t *task) {
+static int consumer(int64_t ts, sched_task_t *task) {
   ConsumerCtx *ctx = task->udata;
   (void)ts;
 

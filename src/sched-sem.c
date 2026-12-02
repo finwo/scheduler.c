@@ -17,7 +17,7 @@ void sched_sem_signal(struct sched_sem *sem, int amount) {
   SCHED_LOCK();
   sem->value += amount;
   for (int i = 0; i < sem->waiter_count; i++) {
-    pt_task_t *task = sem->waiters[i];
+    sched_task_t *task = sem->waiters[i];
     sched_wake_task(task);
     task->references--;
   }
@@ -40,7 +40,7 @@ int sched_sem_consume(struct sched_sem *sem, int amount) {
     return taken;
   }
 
-  pt_task_t *task = sched_current_task;
+  sched_task_t *task = sched_current_task;
   if (!task || task->state != TASK_RUNNING) {
     SCHED_UNLOCK();
     return 0;
@@ -48,7 +48,7 @@ int sched_sem_consume(struct sched_sem *sem, int amount) {
 
   if (sem->waiter_count == sem->waiter_cap) {
     int         cap     = sem->waiter_cap ? sem->waiter_cap * 2 : 8;
-    pt_task_t **waiters = realloc(sem->waiters, (size_t)cap * sizeof(*waiters));
+    sched_task_t **waiters = realloc(sem->waiters, (size_t)cap * sizeof(*waiters));
     if (!waiters) {
       SCHED_UNLOCK();
       return 0;
@@ -59,7 +59,7 @@ int sched_sem_consume(struct sched_sem *sem, int amount) {
   sem->waiters[sem->waiter_count++] = task;
 
   task->references++;
-  task->state = TASK_WAITING;
+  task->deadline = -1;
   SCHED_UNLOCK();
 
   return 0;

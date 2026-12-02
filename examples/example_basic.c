@@ -2,7 +2,7 @@
 
 #include "src/scheduler.h"
 
-static int greet(int64_t ts, pt_task_t *task) {
+static int greet(int64_t ts, sched_task_t *task) {
   (void)ts;
   (void)task;
   printf("Hello, world!\n");

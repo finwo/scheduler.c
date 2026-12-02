@@ -11,7 +11,7 @@ typedef struct {
   int watching;
 } ReaderCtx;
 
-static int writer_task(int64_t ts, pt_task_t *task) {
+static int writer_task(int64_t ts, sched_task_t *task) {
   static int count = 0;
   int       *fd    = task->udata;
   (void)ts;
@@ -30,7 +30,7 @@ static int writer_task(int64_t ts, pt_task_t *task) {
   return sched_sleep(200);
 }
 
-static int reader_task(int64_t ts, pt_task_t *task) {
+static int reader_task(int64_t ts, sched_task_t *task) {
   ReaderCtx *ctx = task->udata;
   (void)ts;
 

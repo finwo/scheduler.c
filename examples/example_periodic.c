@@ -8,7 +8,7 @@ typedef struct {
   int64_t created_at;
 } TimerCtx;
 
-static int ticker(int64_t ts, pt_task_t *task) {
+static int ticker(int64_t ts, sched_task_t *task) {
   TimerCtx *ctx = task->udata;
 
   printf("[%lld ms] tick!\n", (long long)(ts - ctx->created_at));

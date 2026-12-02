@@ -6,7 +6,7 @@ A lightweight cooperative event-loop scheduler. Thread-safe, I/O multiplexing, b
 #include "src/scheduler.h"
 #include <stdio.h>
 
-static int greet(int64_t ts, pt_task_t *task) {
+static int greet(int64_t ts, sched_task_t *task) {
   (void)ts; (void)task;
   printf("Hello, world!\n");
   return SCHED_DONE;
@@ -70,7 +70,7 @@ multithreading; `-DSCHED_NO_PTHREAD` forces it off.
 ### Task callback
 
 ```c
-typedef int (*pt_task_fn)(int64_t timestamp, pt_task_t *task);
+typedef int (*sched_task_fn)(int64_t timestamp, sched_task_t *task);
 ```
 
 `timestamp` is the current time in milliseconds since epoch. `task->udata`
@@ -79,7 +79,7 @@ is whatever was passed to `sched_create`.
 ### `sched_create`
 
 ```c
-pt_task_t *sched_create(pt_task_fn fn, void *udata);
+sched_task_t *sched_create(sched_task_fn fn, void *udata);
 ```
 
 Add a task. It runs immediately, in round-robin order. Returns NULL on a
@@ -88,7 +88,7 @@ null callback or allocation failure.
 ### `sched_remove`
 
 ```c
-int sched_remove(pt_task_t *task);
+int sched_remove(sched_task_t *task);
 ```
 
 Remove a task. Safe from any thread and from the task's own callback.
@@ -115,7 +115,7 @@ Park the current task until one of the fds is readable. Format is
 copied. Pass NULL to clear the set. Returns -1 outside a callback.
 
 ```c
-static int reader(int64_t ts, pt_task_t *task) {
+static int reader(int64_t ts, sched_task_t *task) {
   int fds[2] = {1, ctx->fd};
   sched_watch(fds);
   return SCHED_YIELD;
@@ -158,7 +158,7 @@ sched_sem_init(&sem, 0);
 | `sched_sem_wait(sem)`            | Consume 1 unit, or yield                                           |
 
 ```c
-static int consumer(int64_t ts, pt_task_t *task) {
+static int consumer(int64_t ts, sched_task_t *task) {
   sched_sem_wait(&ctx->sem);
   return SCHED_YIELD;
 }
@@ -181,8 +181,8 @@ Build with `make -C examples`.
 ## Architecture
 
 - Task array with a round-robin cursor; states are `RUNNABLE`, `RUNNING`, `WAITING`, `KILLED` and `FREE`.
-- Sorted fd and deadline indexes, binary searched. Entries hold references on their task.
-- Idle threads poll the fd index and the next deadline. The claim loop frees `FREE` slots at zero references.
+- Each task holds its watched fds and deadline; idle threads poll waiting tasks and the nearest deadline.
+- The claim loop frees `FREE` slots at zero references.
 
 ## License
 
