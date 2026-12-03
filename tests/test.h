@@ -31,6 +31,7 @@ extern int test_checks;
     fn();                                                  \
     printf("%-28s %s\n", #fn,                              \
            test_failures == before ? "ok" : "FAIL");       \
+    fflush(stdout);                                        \
   } while (0)
 
 static inline void test_sleep_ms(int ms) {
@@ -40,45 +41,33 @@ static inline void test_sleep_ms(int ms) {
   nanosleep(&ts, NULL);
 }
 
-static inline int test_wait_fd(int fd, int ms) {
-  struct pollfd p;
-  p.fd      = fd;
-  p.events  = POLLIN;
-  p.revents = 0;
-  return poll(&p, 1, ms) > 0;
-}
-
+#if SCHED_HAVE_FDS
 static inline int test_pipe(int p[2]) { return pipe(p); }
+#endif
 
 void test_create_null(void);
 void test_run_once(void);
-void test_yield(void);
-void test_error(void);
 void test_udata(void);
-void test_timestamp(void);
 void test_round_robin(void);
+void test_cede(void);
+void test_stack_locals(void);
 void test_remove_null(void);
 void test_remove_before_run(void);
 void test_remove_self(void);
 void test_remove_other(void);
-void test_remove_twice(void);
-void test_reuse(void);
 void test_spawn_child(void);
 
-void test_sleep_zero(void);
-void test_sleep_elapsed(void);
-void test_sleep_negative(void);
-void test_sleep_order(void);
-void test_sleep_removed(void);
+void test_delay_elapsed(void);
+void test_delay_zero(void);
+void test_delay_negative(void);
+void test_delay_order(void);
+void test_delay_removed(void);
 
 #if SCHED_HAVE_FDS
-void test_watch_outside(void);
-void test_watch_pipe(void);
-void test_watch_multi(void);
-void test_watch_negative(void);
-void test_watch_clear(void);
-void test_watch_shrink(void);
-void test_watch_pollnval(void);
+void test_fd_outside(void);
+void test_fd_readable(void);
+void test_fd_multi(void);
+void test_fd_nval(void);
 #endif
 
 void test_sem_value(void);

@@ -1,102 +1,94 @@
 #include "test.h"
 
-static int g_zero_runs;
+static int64_t g_elapsed;
 
-static int timer_zero(int64_t ts, sched_task_t *task) {
-  (void)ts;
-  (void)task;
-  if (++g_zero_runs == 1) return sched_sleep(0);
-  return SCHED_DONE;
+static void delay_task(void *udata) {
+  (void)udata;
+  int64_t t0 = sched_now_ms();
+  sched_delay(120);
+  g_elapsed = sched_now_ms() - t0;
 }
 
-void test_sleep_zero(void) {
-  g_zero_runs = 0;
-  sched_create(NULL, timer_zero, NULL);
+void test_delay_elapsed(void) {
+  g_elapsed = 0;
+  sched_spawn(delay_task, NULL);
   sched_main();
-  CHECK(g_zero_runs == 2);
+  CHECK(g_elapsed >= 110);
 }
 
-static int     g_elapsed_runs;
-static int64_t g_elapsed_start;
+static int g_returned;
 
-static int timer_elapsed(int64_t ts, sched_task_t *task) {
-  (void)ts;
-  (void)task;
-  if (++g_elapsed_runs == 1) {
-    g_elapsed_start = sched_now_ms();
-    return sched_sleep(50);
-  }
-  CHECK(sched_now_ms() - g_elapsed_start >= 40);
-  return SCHED_DONE;
+static void zero_task(void *udata) {
+  (void)udata;
+  CHECK(sched_delay(0) == 0);
+  g_returned = 1;
 }
 
-void test_sleep_elapsed(void) {
-  g_elapsed_runs = 0;
-  sched_create(NULL, timer_elapsed, NULL);
+void test_delay_zero(void) {
+  g_returned = 0;
+  sched_spawn(zero_task, NULL);
   sched_main();
-  CHECK(g_elapsed_runs == 2);
+  CHECK(g_returned == 1);
 }
 
-static int timer_negative_inside(int64_t ts, sched_task_t *task) {
-  (void)ts;
-  (void)task;
-  CHECK(sched_sleep(-1) == SCHED_ERROR);
-  return SCHED_DONE;
+static void negative_task(void *udata) {
+  (void)udata;
+  CHECK(sched_delay(-5) == 0);
+  g_returned = 1;
 }
 
-void test_sleep_negative(void) {
-  CHECK(sched_sleep(-1) == SCHED_ERROR);
-  sched_create(NULL, timer_negative_inside, NULL);
+void test_delay_negative(void) {
+  CHECK(sched_delay(-1) == -1);  // outside a task
+  g_returned = 0;
+  sched_spawn(negative_task, NULL);
   sched_main();
+  CHECK(g_returned == 1);
 }
 
-static int g_torder[8];
-static int g_torder_n;
-static int g_truns[4];
+static char g_order[8];
+static int  g_order_n;
 
-static int timer_order(int64_t ts, sched_task_t *task) {
-  (void)ts;
-  int id = (int)(intptr_t)task->udata;
-  if (g_truns[id]++ == 0) return sched_sleep((4 - id) * 30);
-  g_torder[g_torder_n++] = id;
-  return SCHED_DONE;
+static void later_task(void *udata) {
+  (void)udata;
+  sched_delay(80);
+  g_order[g_order_n++] = 'B';
 }
 
-void test_sleep_order(void) {
-  g_torder_n = 0;
-  memset(g_truns, 0, sizeof(g_truns));
-  for (int i = 1; i <= 3; i++) sched_create(NULL, timer_order, (void *)(intptr_t)i);
+static void sooner_task(void *udata) {
+  (void)udata;
+  sched_delay(20);
+  g_order[g_order_n++] = 'A';
+}
+
+void test_delay_order(void) {
+  g_order_n    = 0;
+  g_order[0]   = '\0';
+  sched_spawn(later_task, NULL);
+  sched_spawn(sooner_task, NULL);
   sched_main();
-  CHECK(g_torder_n == 3);
-  CHECK(g_torder[0] == 3);
-  CHECK(g_torder[1] == 2);
-  CHECK(g_torder[2] == 1);
+  g_order[g_order_n] = '\0';
+  CHECK(strcmp(g_order, "AB") == 0);
 }
 
-static sched_task_t *g_sleep_victim;
-static int        g_sleep_victim_runs;
-static int        g_sleep_killer_runs;
+static int           g_runs;
+static sched_task_t *g_victim;
 
-static int timer_victim(int64_t ts, sched_task_t *task) {
-  (void)ts;
-  (void)task;
-  g_sleep_victim_runs++;
-  return sched_sleep(50);
+static void delay_victim(void *udata) {
+  (void)udata;
+  sched_delay(200);
+  g_runs++;
 }
 
-static int timer_killer(int64_t ts, sched_task_t *task) {
-  (void)ts;
-  (void)task;
-  if (g_sleep_killer_runs++ == 0) return sched_sleep(10);
-  CHECK(sched_remove(g_sleep_victim) == 0);
-  return SCHED_DONE;
+static void delay_killer(void *udata) {
+  (void)udata;
+  sched_delay(20);
+  CHECK(sched_remove(g_victim) == 0);
 }
 
-void test_sleep_removed(void) {
-  g_sleep_victim_runs = 0;
-  g_sleep_killer_runs = 0;
-  g_sleep_victim      = sched_create(NULL, timer_victim, NULL);
-  sched_create(NULL, timer_killer, NULL);
+void test_delay_removed(void) {
+  g_runs   = 0;
+  g_victim = sched_spawn(delay_victim, NULL);
+  sched_spawn(delay_killer, NULL);
   sched_main();
-  CHECK(g_sleep_victim_runs == 1);
+  CHECK(g_runs == 0);
 }

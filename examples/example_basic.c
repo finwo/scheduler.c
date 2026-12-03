@@ -1,16 +1,14 @@
 #include <stdio.h>
 
-#include "src/scheduler.h"
+#include "scheduler.h"
 
-static int greet(int64_t ts, sched_task_t *task) {
-  (void)ts;
-  (void)task;
+static void greet(void *udata) {
+  (void)udata;
   printf("Hello, world!\n");
-  return SCHED_DONE;
 }
 
 int main(void) {
-  sched_create(NULL, greet, NULL);
-  sched_main();
-  return 0;
+  sched_init();
+  sched_spawn(greet, NULL);
+  return sched_main();
 }

@@ -1,6 +1,9 @@
 CC      ?= gcc
-CFLAGS  ?= -Wall -Wextra -g -pthread -I$(shell pwd)/..
+CFLAGS  ?= -Wall -Wextra -g -pthread -I../src
 LDFLAGS ?=
+
+SPINE = ../src/scheduler.c ../src/scheduler-context.S
+DEPS  = $(SPINE) ../src/scheduler.h ../src/scheduler-internal.h ../src/scheduler-context.h
 
 EXAMPLES = example_basic example_periodic example_io example_removal example_multi example_sem example_threads
 
@@ -8,26 +11,26 @@ EXAMPLES = example_basic example_periodic example_io example_removal example_mul
 
 all: $(EXAMPLES)
 
-example_basic: example_basic.c ../src/scheduler.c ../src/scheduler.h ../src/scheduler-internal.h
-	$(CC) $(CFLAGS) -o $@ $< ../src/scheduler.c $(LDFLAGS)
+example_basic: example_basic.c $(DEPS)
+	$(CC) $(CFLAGS) -o $@ $< $(SPINE) $(LDFLAGS)
 
-example_periodic: example_periodic.c ../src/scheduler.c ../src/scheduler.h ../src/scheduler-internal.h
-	$(CC) $(CFLAGS) -o $@ $< ../src/scheduler.c $(LDFLAGS)
+example_periodic: example_periodic.c $(DEPS)
+	$(CC) $(CFLAGS) -o $@ $< $(SPINE) $(LDFLAGS)
 
-example_io: example_io.c ../src/scheduler.c ../src/scheduler.h ../src/scheduler-internal.h
-	$(CC) $(CFLAGS) -o $@ $< ../src/scheduler.c $(LDFLAGS)
+example_io: example_io.c $(DEPS)
+	$(CC) $(CFLAGS) -o $@ $< $(SPINE) $(LDFLAGS)
 
-example_removal: example_removal.c ../src/scheduler.c ../src/scheduler.h ../src/scheduler-internal.h
-	$(CC) $(CFLAGS) -o $@ $< ../src/scheduler.c $(LDFLAGS)
+example_removal: example_removal.c $(DEPS)
+	$(CC) $(CFLAGS) -o $@ $< $(SPINE) $(LDFLAGS)
 
-example_multi: example_multi.c ../src/scheduler.c ../src/scheduler.h ../src/scheduler-internal.h
-	$(CC) $(CFLAGS) -o $@ $< ../src/scheduler.c $(LDFLAGS)
+example_multi: example_multi.c $(DEPS) ../src/sched-sem.c ../src/sched-sem.h
+	$(CC) $(CFLAGS) -o $@ $< $(SPINE) ../src/sched-sem.c $(LDFLAGS)
 
-example_sem: example_sem.c ../src/scheduler.c ../src/sched-sem.c ../src/scheduler.h ../src/scheduler-internal.h ../src/sched-sem.h
-	$(CC) $(CFLAGS) -o $@ $< ../src/scheduler.c ../src/sched-sem.c $(LDFLAGS)
+example_sem: example_sem.c $(DEPS) ../src/sched-sem.c ../src/sched-sem.h
+	$(CC) $(CFLAGS) -o $@ $< $(SPINE) ../src/sched-sem.c $(LDFLAGS)
 
-example_threads: example_threads.c ../src/scheduler.c ../src/scheduler.h ../src/scheduler-internal.h
-	$(CC) $(CFLAGS) -o $@ $< ../src/scheduler.c $(LDFLAGS)
+example_threads: example_threads.c $(DEPS)
+	$(CC) $(CFLAGS) -o $@ $< $(SPINE) $(LDFLAGS)
 
 clean:
 	rm -f $(EXAMPLES)

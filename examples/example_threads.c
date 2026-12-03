@@ -1,29 +1,17 @@
 #include <pthread.h>
 #include <stdio.h>
-#include <stdlib.h>
 
-#include "src/scheduler.h"
+#include "scheduler.h"
 
+#define JOBS    16
 #define WORKERS 4
-#define JOBS    8
 
-typedef struct {
-  int id;
-  int runs;
-} Job;
+static int done;
 
-static int job(int64_t ts, sched_task_t *task) {
-  Job *j = task->udata;
-  (void)ts;
-
-  j->runs++;
-  printf("job %d on thread %lu (run %d)\n", j->id, (unsigned long)pthread_self(), j->runs);
-
-  if (j->runs >= 3) {
-    free(j);
-    return SCHED_DONE;
-  }
-  return sched_sleep(50);
+static void job(void *udata) {
+  (void)udata;
+  for (int i = 0; i < 3; i++) sched_delay(10);
+  done++;
 }
 
 static void *worker(void *arg) {
@@ -33,15 +21,14 @@ static void *worker(void *arg) {
 }
 
 int main(void) {
-  for (int i = 0; i < JOBS; i++) {
-    Job *j = calloc(1, sizeof(Job));
-    j->id  = i;
-    sched_create(NULL, job, j);
-  }
+  pthread_t workers[WORKERS];
 
-  pthread_t threads[WORKERS];
-  for (int i = 0; i < WORKERS; i++) pthread_create(&threads[i], NULL, worker, NULL);
-  for (int i = 0; i < WORKERS; i++) pthread_join(threads[i], NULL);
+  sched_init();
+  for (int i = 0; i < JOBS; i++) sched_spawn(job, NULL);
+  for (int i = 0; i < WORKERS; i++)
+    pthread_create(&workers[i], NULL, worker, NULL);
+  for (int i = 0; i < WORKERS; i++) pthread_join(workers[i], NULL);
 
-  return 0;
+  printf("jobs done: %d/%d\n", done, JOBS);
+  return done == JOBS ? 0 : 1;
 }

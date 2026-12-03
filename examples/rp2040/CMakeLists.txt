@@ -10,6 +10,7 @@ pico_sdk_init()
 add_executable(main
     main.c
     ../../src/scheduler.c
+    ../../src/scheduler-context.S
     ../../src/sched-sem.c
 )
 

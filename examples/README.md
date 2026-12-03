@@ -13,7 +13,7 @@ make -C examples
 Or compile a single example manually:
 
 ```sh
-gcc -pthread -o greet examples/example_basic.c src/scheduler.c
+gcc -pthread -o greet examples/example_basic.c src/scheduler.c src/scheduler-context.S
 ```
 
 The semaphore example additionally needs `src/sched-sem.c`. All examples
@@ -61,10 +61,11 @@ cd rp2040
 sends `AT+BOOTSEL` to the running firmware, waits for the RPI-RP2 volume and
 copies the UF2. Works on macOS and Linux.
 
-Both cores run `sched_main()`. Tasks: an AT shell, a 1 s `tick` (hardware
-alarm waking `__wfe`), a listener parked on a semaphore signalled by the
-HCS300 PWM interrupt on GPIO13, and a task pulsing S0 (GPIO14) high for
-10 ms every 3 s to trigger a transmission.
+Both cores run `sched_main()`. Tasks: an AT shell, a 1 s `tick`, a listener
+parked on a semaphore signalled by the HCS300 PWM interrupt on GPIO13, and a
+task pulsing S0 (GPIO14) high for 10 ms every 3 s to trigger a transmission.
+The HCS300 completes its packet after release, so one short pulse is one
+transmission. Tasks that call `printf` use 2 KB stacks.
 
 | Command      | Meaning                       |
 |--------------|-------------------------------|

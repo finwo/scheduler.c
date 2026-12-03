@@ -1,81 +1,37 @@
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
 
-#include "src/scheduler.h"
+#include "scheduler.h"
+#include "sched-sem.h"
 
-#define BUF_SIZE 64
+struct ctx {
+  struct sched_sem sem;
+  int              count;
+  int              want;
+};
 
-typedef struct {
-  int  reader_fd;
-  int  writer_fd;
-  int  fds_reader[2];
-  int  watching;
-  int  count;
-  char buf[BUF_SIZE];
-} SharedCtx;
-
-static int reader_task(int64_t ts, sched_task_t *task) {
-  SharedCtx *ctx = task->udata;
-  (void)ts;
-
-  if (!ctx->watching) {
-    sched_watch(ctx->fds_reader);
-    ctx->watching = 1;
-    return SCHED_YIELD;
+static void consumer(void *udata) {
+  struct ctx *ctx = udata;
+  while (ctx->count < ctx->want) {
+    sched_sem_await(&ctx->sem);
+    ctx->count++;
+    printf("consumer: %d/%d\n", ctx->count, ctx->want);
   }
-
-  ssize_t n = read(ctx->reader_fd, ctx->buf, BUF_SIZE - 1);
-  if (n > 0) {
-    ctx->buf[n] = '\0';
-    printf("[reader] received: \"%s\"\n", ctx->buf);
-  }
-  if (n <= 0 || (n > 0 && strncmp(ctx->buf, "done\n", 5) == 0)) {
-    close(ctx->reader_fd);
-    ctx->reader_fd = -1;
-    return SCHED_DONE;
-  }
-
-  return SCHED_YIELD;
 }
 
-static int writer_task(int64_t ts, sched_task_t *task) {
-  SharedCtx *ctx = task->udata;
-  (void)ts;
-
-  char msg[32];
-  int  len = snprintf(msg, sizeof(msg), "message #%d\n", ++ctx->count);
-  write(ctx->writer_fd, msg, len);
-
-  if (ctx->count >= 3) {
-    write(ctx->writer_fd, "done\n", 5);
-    close(ctx->writer_fd);
-    ctx->writer_fd = -1;
-    return SCHED_DONE;
+static void producer(void *udata) {
+  struct ctx *ctx = udata;
+  for (int i = 0; i < ctx->want; i++) {
+    sched_delay(100);
+    sched_sem_signal(&ctx->sem, 1);
   }
-
-  return sched_sleep(200);
 }
 
 int main(void) {
-  int pipefd[2];
-  if (pipe(pipefd) < 0) {
-    perror("pipe");
-    return 1;
-  }
+  struct ctx ctx = {.count = 0, .want = 5};
 
-  SharedCtx *ctx     = calloc(1, sizeof(SharedCtx));
-  ctx->reader_fd     = pipefd[0];
-  ctx->writer_fd     = pipefd[1];
-  ctx->fds_reader[0] = 1;
-  ctx->fds_reader[1] = ctx->reader_fd;
-
-  sched_create(NULL, writer_task, ctx);
-  sched_create(NULL, reader_task, ctx);
-  sched_main();
-
-  free(ctx);
-  printf("[main] all done, cleaned up.\n");
-  return 0;
+  sched_init();
+  sched_sem_init(&ctx.sem, 0);
+  sched_spawn(consumer, &ctx);
+  sched_spawn(producer, &ctx);
+  return sched_main();
 }

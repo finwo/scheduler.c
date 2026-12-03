@@ -1,77 +1,40 @@
+#include <poll.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
-#include "src/scheduler.h"
+#include "scheduler.h"
 
-typedef struct {
-  int pipe_fd;
-  int fds[2];
-  int watching;
-} ReaderCtx;
+static int fds[2];
 
-static int writer_task(int64_t ts, sched_task_t *task) {
-  static int count = 0;
-  int       *fd    = task->udata;
-  (void)ts;
-
-  char msg[32];
-  int  len = snprintf(msg, sizeof(msg), "message #%d\n", ++count);
-  write(*fd, msg, len);
-
-  if (count >= 3) {
-    write(*fd, "quit\n", 5);
-    close(*fd);
-    free(fd);
-    return SCHED_DONE;
+static void reader(void *udata) {
+  (void)udata;
+  char buf[64];
+  for (int i = 0; i < 3; i++) {
+    sched_fd_await(fds[0], POLLIN);
+    ssize_t n = read(fds[0], buf, sizeof(buf) - 1);
+    if (n > 0) {
+      buf[n] = '\0';
+      printf("read: %s", buf);
+    }
   }
-
-  return sched_sleep(200);
 }
 
-static int reader_task(int64_t ts, sched_task_t *task) {
-  ReaderCtx *ctx = task->udata;
-  (void)ts;
-
-  if (!ctx->watching) {
-    sched_watch(ctx->fds);
-    ctx->watching = 1;
-    return SCHED_YIELD;
+static void writer(void *udata) {
+  (void)udata;
+  for (int i = 0; i < 3; i++) {
+    sched_delay(100);
+    if (write(fds[1], "line\n", 5) < 0) return;
   }
-
-  char    buf[256];
-  ssize_t n = read(ctx->pipe_fd, buf, sizeof(buf) - 1);
-  if (n > 0) {
-    buf[n] = '\0';
-    printf("[reader] %s", buf);
-  }
-  if (n <= 0 || (n > 0 && strncmp(buf, "quit\n", 5) == 0)) {
-    close(ctx->pipe_fd);
-    free(ctx);
-    return SCHED_DONE;
-  }
-
-  return SCHED_YIELD;
 }
 
 int main(void) {
-  int pipefd[2];
-  if (pipe(pipefd) < 0) {
-    perror("pipe");
-    return 1;
-  }
-
-  int *wfd = calloc(1, sizeof(int));
-  *wfd     = pipefd[1];
-
-  ReaderCtx *rctx = calloc(1, sizeof(ReaderCtx));
-  rctx->pipe_fd   = pipefd[0];
-  rctx->fds[0]    = 1;
-  rctx->fds[1]    = rctx->pipe_fd;
-
-  sched_create(NULL, reader_task, rctx);
-  sched_create(NULL, writer_task, wfd);
-  sched_main();
-  return 0;
+  if (pipe(fds) != 0) return 1;
+  sched_init();
+  sched_spawn(reader, NULL);
+  sched_spawn(writer, NULL);
+  int rc = sched_main();
+  close(fds[0]);
+  close(fds[1]);
+  return rc;
 }

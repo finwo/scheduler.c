@@ -1,6 +1,8 @@
 #ifndef __FINWO_SCHEDULER_INTERNAL_H__
 #define __FINWO_SCHEDULER_INTERNAL_H__
 
+#include <stdbool.h>
+
 #include "scheduler.h"
 
 #if SCHED_HAVE_SPINLOCK
@@ -15,7 +17,7 @@
 #include <pthread.h>
 #endif
 
-// Max cores indexing sched_current. Mock sync headers raise this.
+// Max cores indexing the per-core state. Mock sync headers raise this.
 #ifndef SCHED_MAX_CORES
 #define SCHED_MAX_CORES 2
 #endif
@@ -30,48 +32,81 @@
 #endif
 #endif
 
-#define TASK_RUNNABLE 0
-#define TASK_RUNNING  1
-#define TASK_WAITING  2
-#define TASK_KILLED   3
-#define TASK_FREE     4
+// A parked task's wake condition. `ready` doubles as the task state:
+//
+//   SCHED_WAIT_FREE     - slot unused and allocatable
+//   SCHED_WAIT_RUNNABLE - ready to run
+//   SCHED_WAIT_RUNNING  - executing on a core
+//   SCHED_WAIT_KILLED   - removal requested, freed once it is off its stack
+//   SCHED_WAIT_DELAY    - wake when `value.deadline` (absolute ms) is reached
+//   SCHED_WAIT_FD       - wake when `value.fd.fd` has `value.fd.events`
+//
+// Anything at or above SCHED_WAIT_BORDER is a checker called with
+// `value.ctx`. Sentinels never reach a function call.
+#define SCHED_WAIT_FREE     ((bool (*)(void *))(uintptr_t)0)
+#define SCHED_WAIT_RUNNABLE ((bool (*)(void *))(uintptr_t)1)
+#define SCHED_WAIT_RUNNING  ((bool (*)(void *))(uintptr_t)2)
+#define SCHED_WAIT_KILLED   ((bool (*)(void *))(uintptr_t)3)
+#define SCHED_WAIT_DELAY    ((bool (*)(void *))(uintptr_t)4)
+#define SCHED_WAIT_FD       ((bool (*)(void *))(uintptr_t)5)
+#define SCHED_WAIT_BORDER   32
+
+struct sched_wait {
+  bool (*ready)(void *ctx);
+  union {
+    void   *ctx;
+    int64_t deadline;
+    struct {
+      int   fd;
+      short events;
+    } fd;
+  } value;
+};
+
+struct sched_task {
+  uintptr_t        sp;     // saved stack pointer while suspended
+  void            *stack;
+  int              refs;   // outstanding poll owner references
+  struct sched_wait wait;
+};
+
+// Per-thread (or per-core) scheduler state.
+struct sched_ctx {
+  sched_task_t *task;      // running task, NULL in the scheduler
+  uintptr_t     sched_sp;  // scheduler stack while a task runs
+};
 
 struct sched_state {
 #if SCHED_DYNAMIC_TASK
   sched_task_t **tasks;
-  int         ntasks;  // slots in use, including exited tasks awaiting free
-  int         cap;
-  int         threads; // threads inside sched_main()
+  int           ntasks;
+  int           cap;
 #else
-  int         alloc;   // round-robin slot allocation cursor
+  sched_task_t  tasks[SCHED_TASK_LIMIT];
 #endif
-  int         rr;      // round-robin claim cursor
-  int         live;    // tasks not in TASK_FREE
+  int           alloc;  // slot allocation cursor
+  int           rr;     // round-robin claim cursor
+  int           live;   // tasks not in TASK_FREE
 #if SCHED_HAVE_FDS
-  int         idle;    // threads blocked in poll()
-  int         wake[2];
+  int           idle;   // threads blocked in poll()
+  int           wake[2];
 #endif
 #if SCHED_HAVE_ALARM
   volatile int64_t alarm_at;  // armed alarm deadline, ms; 0 unarmed
+#endif
+#if !SCHED_HAVE_SPINLOCK
+  int           threads;  // threads inside sched_main()
 #endif
 };
 
 extern struct sched_state sched;
 
-#if !SCHED_DYNAMIC_TASK
-extern sched_task_t sched_table[SCHED_TASK_LIMIT];
-
-#define SCHED_NTASKS SCHED_TASK_LIMIT
-#define SCHED_TASK(i) (&sched_table[i])
+#if SCHED_DYNAMIC_TASK
+#define SCHED_NTASKS  (sched.ntasks)
+#define SCHED_TASK(i) (sched.tasks[i])
 #else
-#define SCHED_NTASKS sched.ntasks
-#define SCHED_TASK(i) sched.tasks[i]
-#endif
-
-#if SCHED_HAVE_FDS
-#define SCHED_PARKED(t) ((t)->nfds > 0 || (t)->deadline != 0)
-#else
-#define SCHED_PARKED(t) ((t)->deadline != 0)
+#define SCHED_NTASKS  (SCHED_TASK_LIMIT)
+#define SCHED_TASK(i) (&sched.tasks[i])
 #endif
 
 #if SCHED_HAVE_SPINLOCK
@@ -90,18 +125,18 @@ extern pthread_mutex_t sched_lock;
 #define SCHED_UNLOCK() ((void)0)
 #endif
 
-// Task executing on this thread or core.
 #if SCHED_HAVE_TLS
-extern SCHED_TLS sched_task_t *sched_current_task;
+extern SCHED_TLS struct sched_ctx sched_ctx_slot;
+#define sched_self() (&sched_ctx_slot)
 #else
-extern sched_task_t *sched_current[SCHED_MAX_CORES];
-#define sched_current_task (sched_current[get_core_num()])
+extern struct sched_ctx sched_ctx_slot[SCHED_MAX_CORES];
+#define sched_self() (&sched_ctx_slot[get_core_num()])
 #endif
 
-// Move a waiting task to runnable; no-op for any other state.
-void sched_wake_task(sched_task_t *task);
-
-// Wake idle pollers or event waiters.
+// Wake idle pollers, event waiters or blocked scheduler threads.
 void sched_wake(void);
+
+// Park the current task until its wait condition is met. -1 outside a task.
+int sched_await(struct sched_wait *wait);
 
 #endif  // __FINWO_SCHEDULER_INTERNAL_H__

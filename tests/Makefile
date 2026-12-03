@@ -4,8 +4,8 @@ LDFLAGS ?=
 
 SRC = test_core.c test_timer.c test_io.c test_sem.c test_threads.c main.c
 HDR = test.h
-LIB = ../src/scheduler.c ../src/sched-sem.c
-DEP = $(SRC) $(HDR) $(LIB) ../src/scheduler-internal.h ../src/scheduler.h ../src/sched-sem.c ../src/sched-sem.h
+LIB = ../src/scheduler.c ../src/sched-sem.c ../src/scheduler-context.S
+DEP = $(SRC) $(HDR) $(LIB) ../src/scheduler-internal.h ../src/scheduler.h ../src/scheduler-context.h ../src/sched-sem.c ../src/sched-sem.h
 MOCK = pico-mock/mock.c
 MOCKDEP = $(MOCK) pico-mock/hardware/sync.h pico-mock/hardware/timer.h
 
@@ -25,7 +25,7 @@ test_nofd: $(DEP)
 	$(CC) $(CFLAGS) -DSCHED_NO_FDS -I../src -o $@ $(SRC) $(LIB) $(LDFLAGS)
 
 test_mock: $(DEP) $(MOCKDEP)
-	$(CC) $(CFLAGS) -DSCHED_RP2040 -Ipico-mock -I../src -o $@ $(SRC) $(MOCK) $(LIB) $(LDFLAGS)
+	$(CC) $(CFLAGS) -DSCHED_RP2040 -DSCHED_STACK_SIZE_DEFAULT=65536 -Ipico-mock -I../src -o $@ $(SRC) $(MOCK) $(LIB) $(LDFLAGS)
 
 run: $(ALL)
 	@for t in $(ALL); do echo "== $$t"; ./$$t || exit 1; done

@@ -6,30 +6,31 @@ A lightweight cooperative event-loop scheduler. Thread-safe, I/O multiplexing, b
 #include "src/scheduler.h"
 #include <stdio.h>
 
-static int greet(int64_t ts, sched_task_t *task) {
-  (void)ts; (void)task;
+static void greet(void *udata) {
+  (void)udata;
   printf("Hello, world!\n");
-  return SCHED_DONE;
 }
 
 int main(void) {
-  sched_create(NULL, greet, NULL);
-  sched_main();
-  return 0;
+  sched_init();
+  sched_spawn(greet, NULL);
+  return sched_main();
 }
 ```
 
 ```sh
-gcc -o greet examples/example_basic.c src/scheduler.c && ./greet
+gcc -o greet examples/example_basic.c src/scheduler.c src/scheduler-context.S
+./greet
 ```
 
 ## Features
 
-- Tasks on one thread, no per-task stacks
-- Optional multithreading with `-pthread`
+- Stackful cooperative tasks: straight-line code with blocking calls
+- Switch only at `sched_delay`, `sched_fd_await`, `sched_sem_await` or `sched_cede`
+- Any number of threads or cores run `sched_main`
 - Optional semaphores
-- Scales down to the rp2040: static task table, spin lock, WFE idle, alarm timers
-- C99, no dependencies beyond the platform layer
+- Scales down to the rp2040: spin lock, `__wfe` idle, hardware alarm timers
+- C99 plus one assembler file, no other dependencies
 
 ## Installation
 
@@ -49,38 +50,18 @@ Include `scheduler/export.mk` from your Makefile and add the include path.
 
 ### Manual
 
-Copy `src/scheduler.c`, `src/scheduler.h` and `src/scheduler-internal.h`
-into your project. Add `src/sched-sem.c` and `src/sched-sem.h` only if you
-use semaphores.
+Copy `src/scheduler.c`, `src/scheduler.h`, `src/scheduler-internal.h`,
+`src/scheduler-context.h` and `src/scheduler-context.S` into your project.
+Add `src/sched-sem.c` and `src/sched-sem.h` only if you use semaphores.
 
 ## Building
 
-C99. POSIX builds use `poll(2)` and TLS for the fd layer. `-pthread` enables
-multithreading; `-DSCHED_NO_PTHREAD` forces it off; `-DSCHED_NO_FDS` drops
-the fd layer. rp2040 auto-detects via `PICO_ON_DEVICE` or forces with
-`-DSCHED_RP2040`; there `sched_init()` must run first. See [Targets](#targets).
+C99. POSIX builds use `poll(2)` and TLS. `-pthread` enables multithreading;
+`-DSCHED_NO_PTHREAD` forces it off; `-DSCHED_NO_FDS` drops the fd layer.
+rp2040 auto-detects via `PICO_ON_DEVICE` or forces with `-DSCHED_RP2040`;
+there `sched_init()` must run first. See [Targets](#targets).
 
 ## API Reference
-
-### Status Codes
-
-| Macro         | Value | Meaning                                         |
-|---------------|-------|-------------------------------------------------|
-| `SCHED_YIELD` | 0     | Yield; run again when the wait condition is met |
-| `SCHED_DONE`  | 1     | Finished; the scheduler frees the task          |
-| `SCHED_ERROR` | 2     | Failed; the scheduler frees the task            |
-
-### Setup and loop
-
-```c
-typedef int (*sched_setup_fn)(int64_t timestamp, sched_task_t *task);
-typedef int (*sched_loop_fn)(int64_t timestamp, sched_task_t *task);
-```
-
-`timestamp` is the current time in milliseconds (`sched_now_ms`): since
-epoch on POSIX, since boot where there is no clock. `task->udata`
-is whatever was passed to `sched_create`. `setup` runs once, `loop` runs
-until it returns non-zero.
 
 ### `sched_init`
 
@@ -88,21 +69,32 @@ until it returns non-zero.
 void sched_init(void);
 ```
 
-One-time setup: initializes the task table and claims scheduler resources.
-Idempotent.
+One-time setup: claims the lock, alarm and platform resources. Idempotent.
+No-op on POSIX.
 
-### `sched_create`
+### Tasks
 
 ```c
-sched_task_t *sched_create(sched_setup_fn setup, sched_loop_fn loop,
-                           void *udata);
+typedef void (*sched_task_fn)(void *udata);
+
+struct sched_opts {
+  size_t stack_size;  // 0 = SCHED_STACK_SIZE_DEFAULT
+  void  *udata;
+};
+
+sched_task_t *sched_create(sched_task_fn entry, const struct sched_opts *opts);
+sched_task_t *sched_spawn(sched_task_fn entry, void *udata);
 ```
 
-Add a task. At least one of `setup`/`loop` is required. `setup` runs inside
-this call with `sched_current_task` set to the new task; a return below 0
-aborts. `SCHED_DONE`, `SCHED_ERROR` or a missing `loop` queues the task
-retired, so `loop` never runs. Returns NULL on an abort, allocation failure,
-or a full task table.
+A task is a stack and an entry point. `entry(udata)` runs until it awaits or
+returns. `sched_spawn` uses the default stack size. Stacks are allocated by
+the scheduler and freed when the task exits. Returns NULL when the task
+table or the stack allocation is exhausted.
+
+| Flag                        | Default small | Default POSIX |
+|-----------------------------|---------------|---------------|
+| `SCHED_STACK_SIZE_DEFAULT`  | 256           | 32768         |
+| `SCHED_TASK_LIMIT`          | 16            | 64            |
 
 ### `sched_remove`
 
@@ -110,8 +102,9 @@ or a full task table.
 int sched_remove(sched_task_t *task);
 ```
 
-Remove a task. Safe from any thread and from the task's own callback.
-Returns 1 if it already exited. The handle is invalid afterwards.
+Remove a task. Safe from any task and any thread. A waiting or runnable task
+is freed immediately; a running one is killed at its next await. Returns 1 if
+it was already gone. The handle is invalid afterwards.
 
 ### `sched_main`
 
@@ -119,38 +112,35 @@ Returns 1 if it already exited. The handle is invalid afterwards.
 int sched_main(void);
 ```
 
-Run tasks from any number of threads. Each returns when no tasks remain;
-the last one frees the scheduler state. Returns -1 if the wake pipe cannot
-be created.
+Run tasks on this thread or core. Returns when no task is live.
 
-### `sched_watch`
+### `sched_cede`
 
 ```c
-int sched_watch(int *fds);
+void sched_cede(void);
 ```
 
-POSIX builds only; the symbol does not exist when `SCHED_HAVE_FDS` is off.
-Park the current task until one of the fds is readable. Format is
-`[count, fd1, ..., fdN]`, negative entries are skipped and the array is
-copied. Pass NULL to clear the set. Returns -1 outside a callback.
+Give up the core but stay runnable. The task is picked again in round-robin
+order.
+
+### `sched_delay`
 
 ```c
-static int reader(int64_t ts, sched_task_t *task) {
-  int fds[2] = {1, ctx->fd};
-  sched_watch(fds);
-  return SCHED_YIELD;
-}
+int sched_delay(int64_t ms);
 ```
 
-### `sched_sleep`
+Park the task for at least `ms` milliseconds. When no task is runnable the
+scheduler sleeps until the nearest deadline: `poll()` timeout on POSIX, alarm
+plus `__wfe` on rp2040.
+
+### `sched_fd_await`
 
 ```c
-int sched_sleep(int64_t ms);
+int sched_fd_await(int fd, short events);
 ```
 
-Park the current task for `ms` milliseconds. Returns `SCHED_YIELD`, so use
-it as `return sched_sleep(1000);`. Returns `SCHED_ERROR` on a negative
-delay or outside a callback.
+POSIX builds only. Park until `fd` has any of the poll events. Waiting fds
+are batched into one `poll()`.
 
 ### `sched_now_ms`
 
@@ -159,7 +149,6 @@ int64_t sched_now_ms(void);
 ```
 
 Milliseconds since epoch on POSIX, since boot on targets without a clock.
-The same clock as the callback timestamp.
 
 ## Semaphores
 
@@ -172,28 +161,19 @@ struct sched_sem sem;
 sched_sem_init(&sem, 0);
 ```
 
-| Function                         | Meaning                                                            |
-|----------------------------------|--------------------------------------------------------------------|
-| `sched_sem_signal(sem, amount)`  | Add units, wake all current waiters                                |
-| `sched_sem_consume(sem, amount)` | Take up to `amount` units; parks the task and returns 0 when empty |
-| `sched_sem_wait(sem)`            | Consume 1 unit, or yield                                           |
+| Function                         | Meaning                                          |
+|----------------------------------|--------------------------------------------------|
+| `sched_sem_signal(sem, amount)`  | Add units, wake waiters                          |
+| `sched_sem_await(sem)`           | Take one unit, parking while the value is zero   |
 
-```c
-static int consumer(int64_t ts, sched_task_t *task) {
-  sched_sem_wait(&ctx->sem);
-  return SCHED_YIELD;
-}
-```
-
-Static-table targets (rp2040) keep at most `SCHED_SEM_WAITERS` (default 2)
-parked waiters per semaphore; more waiters than slots means `consume`
-returns 0 without parking. Raise the define if a semaphore is waited on by
-more than two tasks. POSIX builds grow the waiter list dynamically.
+No waiter list is kept: parked tasks poll the value, so `struct sched_sem` is
+a single int and signaling is safe from interrupt context.
 
 ## Targets
 
 `scheduler.h` derives feature flags from the detected platform; the code
-branches on the flags only.
+branches on the flags only. `scheduler-context.S` has one switch backend per
+architecture family and is selected by the compiler's own defines.
 
 | Flag                     | POSIX | rp2040                                     |
 |--------------------------|-------|--------------------------------------------|
@@ -202,28 +182,30 @@ branches on the flags only.
 | `SCHED_HAVE_SPINLOCK`    | 0     | 1                                          |
 | `SCHED_HAVE_EVENTS`      | 0     | 1                                          |
 | `SCHED_HAVE_ALARM`       | 0     | 1                                          |
-| `SCHED_DYNAMIC_TASK`     | 1     | 0                                          |
 | `SCHED_CLOCK_UPTIME`     | 0     | 1                                          |
+| `SCHED_DYNAMIC_TASK`     | 1     | 0                                          |
 
-All are `-D` overridable. Flags: fds is the POSIX poll layer; TLS is
-per-thread state (off: per-core arrays); spin lock selects the lock
-backend; events is the `__wfe()` idle; alarm is deadline wake-up; dynamic
-task selects heap task list vs `SCHED_TASK_LIMIT` (default 16) static
-table; uptime selects `time_us_64` vs wall clock.
+All are `-D` overridable.
+
+Context switch backends: armv6-m (`cortex-m0+`), arm, arm64, x86, amd64,
+riscv32 and riscv64. Tested on rp2040 hardware, macOS arm64 and Linux
+x86_64/arm64; the remaining backends are assembled but not run-tested. wasm
+is not supported until stack switching lands in the platform; the
+cooperative model needs a real stack per task.
 
 rp2040 needs pico-sdk `hardware_sync` and `hardware_timer`. Both cores run
 `sched_main()`; idle cores park in `__wfe()`, woken by `__sev()` or the one
-claimed hardware alarm armed at the nearest deadline. The whole API is
-interrupt-safe: `spin_lock_blocking` masks IRQs while held. Footprint,
-`-Os` cortex-m0+: 1.3 KB text and 0.4 KB RAM for the core, 284 B text for
-semaphores.
+claimed hardware alarm armed at the nearest deadline. All public calls are
+interrupt-safe: `spin_lock_blocking` masks IRQs while held. Footprint at
+`-Os` cortex-m0+ is about 2.0 KB of code and 0.7 KB of static RAM; each task
+adds its stack (256 B default, more if it calls `printf`).
 
 A runnable firmware lives in [examples/rp2040](examples/rp2040/): own
 pico-sdk pull, cmake build, USB CDC AT shell, GPIO IRQ -> semaphore wake.
 
 ### Waking from PIO
 
-PIO free-runs while cores sleep; its IRQ handler wakes a parked listener
+PIO free-runs while cores sleep; its IRQ handler wakes a parked task
 through a semaphore:
 
 ```c
@@ -246,10 +228,10 @@ irq_set_enabled(PIO0_IRQ_0, true);
 | Example                                           | Demonstrates                           |
 |---------------------------------------------------|----------------------------------------|
 | [example_basic.c](examples/example_basic.c)       | Minimal one-shot task                  |
-| [example_periodic.c](examples/example_periodic.c) | Timed task with `sched_sleep`          |
+| [example_periodic.c](examples/example_periodic.c) | Timed task with `sched_delay`          |
 | [example_io.c](examples/example_io.c)             | I/O wait on a pipe                     |
 | [example_removal.c](examples/example_removal.c)   | A task spawning and removing its child |
-| [example_multi.c](examples/example_multi.c)       | Multiple tasks sharing state           |
+| [example_multi.c](examples/example_multi.c)       | Two tasks sharing state via `udata`    |
 | [example_sem.c](examples/example_sem.c)           | Semaphore producer and consumer        |
 | [example_threads.c](examples/example_threads.c)   | Four system threads picking up tasks   |
 
@@ -257,11 +239,18 @@ Build with `make -C examples`.
 
 ## Architecture
 
-- Task array with a round-robin cursor; states are `RUNNABLE`, `RUNNING`, `WAITING`, `KILLED` and `FREE`.
-- Each task holds its watched fds and deadline; idle threads poll waiting tasks and the nearest deadline.
-- The claim loop frees `FREE` slots at zero references.
-- Static-table targets keep task handles permanently valid; slots are reused at allocation, not compaction.
-- Idle waits are pluggable: `poll()` with fds, `__wfe()` plus hardware alarm without them.
+- Each task owns a stack; its whole state while suspended is the stack
+  pointer and callee-saved registers on that stack.
+- `sched_ctx_swap` saves the current context and resumes another; the first
+  frame starts a trampoline that calls the entry function.
+- A waiting task holds `struct sched_wait`: a checker function plus a union
+  of context, absolute deadline or poll fd/events. The scheduler polls
+  checkers under the lock; sentinels below `SCHED_WAIT_BORDER` mark the
+  builtin deadline and fd waits.
+- Idle cores sleep until the nearest deadline or the next fd or IRQ event.
+- Tasks live in a fixed table on rp2040 and are heap allocated on POSIX.
+- Poll sets hold a reference on their tasks, so removal from another thread
+  cannot free a task a blocked `poll()` still points at.
 
 ## License
 
