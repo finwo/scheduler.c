@@ -61,6 +61,11 @@ C99. POSIX builds use `poll(2)` and TLS. `-pthread` enables multithreading;
 rp2040 auto-detects via `PICO_ON_DEVICE` or forces with `-DSCHED_RP2040`;
 there `sched_init()` must run first. See [Targets](#targets).
 
+Unused parts such as `sched_join` or `sched_fd_await` cost nothing when the
+toolchain can drop them: build with `-ffunction-sections -fdata-sections
+-Wl,--gc-sections` on ELF or `-Wl,-dead_strip` on macOS. The pico-sdk build
+already does this.
+
 ## API Reference
 
 ### `sched_init`
@@ -105,6 +110,17 @@ int sched_remove(sched_task_t *task);
 Remove a task. Safe from any task and any thread. A waiting or runnable task
 is freed immediately; a running one is killed at its next await. Returns 1 if
 it was already gone. The handle is invalid afterwards.
+
+### `sched_join`
+
+```c
+int sched_join(sched_task_t *task);
+```
+
+Park until the task has finished. Returns 0 on success, -1 for an invalid
+handle, a self-join or when called outside a task. The handle stays valid
+while a join is pending; once the target has exited and every joiner has
+returned, it is gone.
 
 ### `sched_main`
 
@@ -249,8 +265,9 @@ Build with `make -C examples`.
   builtin deadline and fd waits.
 - Idle cores sleep until the nearest deadline or the next fd or IRQ event.
 - Tasks live in a fixed table on rp2040 and are heap allocated on POSIX.
-- Poll sets hold a reference on their tasks, so removal from another thread
-  cannot free a task a blocked `poll()` still points at.
+- Poll sets and joins hold a reference on their target, so removal or exit
+  cannot free a task struct, or reuse its table slot, while someone still
+  waits on it.
 
 ## License
 

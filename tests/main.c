@@ -18,6 +18,12 @@ int main(void) {
   RUN(test_remove_self);
   RUN(test_remove_other);
   RUN(test_spawn_child);
+  RUN(test_join_waits);
+  RUN(test_join_two);
+  RUN(test_join_self);
+  RUN(test_join_removed);
+  RUN(test_join_outside);
+  RUN(test_join_reuse);
 
   printf("\ntimers\n");
   RUN(test_delay_elapsed);

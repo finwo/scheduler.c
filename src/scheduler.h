@@ -104,6 +104,11 @@ sched_task_t *sched_spawn(sched_task_fn entry, void *udata);
 // already gone.
 int sched_remove(sched_task_t *task);
 
+// Park until the task has finished. 0 on success, -1 on an invalid handle
+// or when called outside a task. The handle stays valid while a join is
+// pending; after the task exits and every joiner returned it is gone.
+int sched_join(sched_task_t *task);
+
 // Run tasks on this thread/core. Returns when no task is live.
 int sched_main(void);
 

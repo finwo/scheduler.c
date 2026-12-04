@@ -339,6 +339,42 @@ int sched_remove(sched_task_t *task) {
   return 0;
 }
 
+// Called with the lock held.
+static bool sched_join_ready(void *ctx) {
+  return ((sched_task_t *)ctx)->wait.ready == SCHED_WAIT_FREE;
+}
+
+int sched_join(sched_task_t *task) {
+  struct sched_ctx *ctx = sched_self();
+  if (!task || !ctx->task || task == ctx->task) return -1;
+
+  SCHED_LOCK();
+  if (task->wait.ready == SCHED_WAIT_FREE) {
+    SCHED_UNLOCK();
+    return 0;
+  }
+  task->refs++;
+  SCHED_UNLOCK();
+
+  for (;;) {
+    struct sched_wait wait;
+    wait.ready     = sched_join_ready;
+    wait.value.ctx = task;
+    sched_park(wait);
+
+    SCHED_LOCK();
+    int done = task->wait.ready == SCHED_WAIT_FREE;
+    SCHED_UNLOCK();
+    if (done) break;
+  }
+
+  SCHED_LOCK();
+  task->refs--;
+  if (task->refs == 0) sched_drop(task);
+  SCHED_UNLOCK();
+  return 0;
+}
+
 void sched_cede(void) {
   struct sched_ctx *ctx = sched_self();
   sched_task_t     *t   = ctx->task;

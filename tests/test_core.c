@@ -169,3 +169,101 @@ void test_spawn_child(void) {
   sched_main();
   CHECK(g_runs == 11);
 }
+
+static sched_task_t *g_join_target;
+static int           g_join_done;
+static int64_t       g_join_elapsed;
+
+static void join_target_fn(void *udata) {
+  (void)udata;
+  sched_delay(100);
+  g_join_done = 1;
+}
+
+static void join_waiter_fn(void *udata) {
+  (void)udata;
+  int64_t t0 = sched_now_ms();
+  CHECK(sched_join(g_join_target) == 0);
+  g_join_elapsed = sched_now_ms() - t0;
+  CHECK(g_join_done == 1);
+}
+
+void test_join_waits(void) {
+  g_join_done    = 0;
+  g_join_elapsed = 0;
+  g_join_target  = sched_spawn(join_target_fn, NULL);
+  sched_spawn(join_waiter_fn, NULL);
+  sched_main();
+  CHECK(g_join_elapsed >= 90);
+}
+
+static int g_joined;
+
+static void join_waiter2_fn(void *udata) {
+  (void)udata;
+  CHECK(sched_join(g_join_target) == 0);
+  g_joined++;
+}
+
+void test_join_two(void) {
+  g_joined      = 0;
+  g_join_target = sched_spawn(join_target_fn, NULL);
+  sched_spawn(join_waiter2_fn, NULL);
+  sched_spawn(join_waiter2_fn, NULL);
+  sched_main();
+  CHECK(g_joined == 2);
+}
+
+static sched_task_t *g_self_join;
+
+static void self_join_fn(void *udata) {
+  (void)udata;
+  CHECK(sched_join(g_self_join) == -1);
+}
+
+void test_join_self(void) {
+  g_self_join = sched_spawn(self_join_fn, NULL);
+  sched_main();
+}
+
+static void join_remover_fn(void *udata) {
+  (void)udata;
+  sched_delay(50);
+  CHECK(sched_remove(g_join_target) == 0);
+}
+
+void test_join_removed(void) {
+  g_joined      = 0;
+  g_join_target = sched_spawn(join_target_fn, NULL);
+  sched_spawn(join_waiter2_fn, NULL);
+  sched_spawn(join_remover_fn, NULL);
+  sched_main();
+  CHECK(g_joined == 1);
+}
+
+void test_join_outside(void) {
+  g_join_target = sched_spawn(join_target_fn, NULL);
+  CHECK(sched_join(g_join_target) == -1);
+  sched_main();
+}
+
+static void quick_fn(void *udata) {
+  (void)udata;
+  g_runs++;
+}
+
+static void reuse_joiner_fn(void *udata) {
+  (void)udata;
+  for (int i = 0; i < 4; i++) {
+    sched_task_t *task = sched_spawn(quick_fn, NULL);
+    CHECK(task != NULL);
+    CHECK(sched_join(task) == 0);
+  }
+}
+
+void test_join_reuse(void) {
+  g_runs = 0;
+  sched_spawn(reuse_joiner_fn, NULL);
+  sched_main();
+  CHECK(g_runs == 4);
+}

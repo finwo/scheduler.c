@@ -56,6 +56,12 @@ void test_remove_before_run(void);
 void test_remove_self(void);
 void test_remove_other(void);
 void test_spawn_child(void);
+void test_join_waits(void);
+void test_join_two(void);
+void test_join_self(void);
+void test_join_removed(void);
+void test_join_outside(void);
+void test_join_reuse(void);
 
 void test_delay_elapsed(void);
 void test_delay_zero(void);
