@@ -26,7 +26,7 @@ gcc -o greet examples/example_basic.c src/scheduler.c src/scheduler-context.S
 ## Features
 
 - Stackful cooperative tasks: straight-line code with blocking calls
-- Switch only at `sched_delay`, `sched_fd_await`, `sched_sem_await` or `sched_cede`
+- Switch only at `sched_delay`, `sched_fd_await`, `sched_fd_set_await`, `sched_sem_await` or `sched_cede`
 - Any number of threads or cores run `sched_main`
 - Optional semaphores
 - Scales down to the rp2040: spin lock, `__wfe` idle, hardware alarm timers
@@ -149,14 +149,28 @@ Park the task for at least `ms` milliseconds. When no task is runnable the
 scheduler sleeps until the nearest deadline: `poll()` timeout on POSIX, alarm
 plus `__wfe` on rp2040.
 
+### `sched_fd_set_await`
+
+```c
+int sched_fd_set_await(struct pollfd *pfds, int n, int timeout_ms);
+```
+
+Available when `SCHED_HAVE_FDS` is enabled. Park until any member of the set has
+revents or the deadline passes. Revents are written for every member. Returns
+the number of members with nonzero revents, 0 when only the deadline passed, and
+-1 outside a task or for a bad set. `timeout_ms` is relative: `-1` waits without
+a deadline, `0` scans once. The set lives on the caller's stack while it is
+parked, and one idle thread at a time polls it, so all waiting sets still batch
+into one `poll()`.
+
 ### `sched_fd_await`
 
 ```c
 int sched_fd_await(int fd, short events);
 ```
 
-POSIX builds only. Park until `fd` has any of the poll events. Waiting fds
-are batched into one `poll()`.
+Available when `SCHED_HAVE_FDS` is enabled. One-member shorthand for
+`sched_fd_set_await`. Park until `fd` has any of the poll events.
 
 ### `sched_now_ms`
 
@@ -246,6 +260,7 @@ irq_set_enabled(PIO0_IRQ_0, true);
 | [example_basic.c](examples/example_basic.c)       | Minimal one-shot task                  |
 | [example_periodic.c](examples/example_periodic.c) | Timed task with `sched_delay`          |
 | [example_io.c](examples/example_io.c)             | I/O wait on a pipe                     |
+| [example_fdset.c](examples/example_fdset.c)       | Multi-fd wait with a deadline          |
 | [example_removal.c](examples/example_removal.c)   | A task spawning and removing its child |
 | [example_multi.c](examples/example_multi.c)       | Two tasks sharing state via `udata`    |
 | [example_sem.c](examples/example_sem.c)           | Semaphore producer and consumer        |
@@ -260,11 +275,12 @@ Build with `make -C examples`.
 - `sched_ctx_swap` saves the current context and resumes another; the first
   frame starts a trampoline that calls the entry function.
 - A waiting task holds `struct sched_wait`: a checker function plus a union
-  of context, absolute deadline or poll fd/events. The scheduler polls
+  of context, absolute deadline or a borrowed fd set. The scheduler polls
   checkers under the lock; sentinels below `SCHED_WAIT_BORDER` mark the
   builtin deadline and fd waits.
 - Idle cores sleep until the nearest deadline or the next fd or IRQ event.
-- Tasks live in a fixed table on rp2040 and are heap allocated on POSIX.
+- Tasks live in a fixed table on rp2040 and in 64-slot arenas when
+  `SCHED_DYNAMIC_TASK` is enabled.
 - Poll sets and joins hold a reference on their target, so removal or exit
   cannot free a task struct, or reuse its table slot, while someone still
   waits on it.

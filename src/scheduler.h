@@ -121,8 +121,14 @@ void sched_cede(void);
 int sched_delay(int64_t ms);
 
 #if SCHED_HAVE_FDS
-// Park the task until fd has any of the poll events. 0 on success, -1
-// outside a task.
+struct pollfd;
+
+// Park until a member has revents or the deadline passes. Revents are
+// written for every member. Returns the ready count, 0 on deadline, -1
+// outside a task or for a bad set. timeout_ms: -1 none, 0 scans once.
+int sched_fd_set_await(struct pollfd *pfds, int n, int timeout_ms);
+
+// One-member shorthand for sched_fd_set_await.
 int sched_fd_await(int fd, short events);
 #endif
 

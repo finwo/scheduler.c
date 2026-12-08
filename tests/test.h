@@ -63,6 +63,12 @@ void test_join_removed(void);
 void test_join_outside(void);
 void test_join_reuse(void);
 
+#if SCHED_DYNAMIC_TASK
+void test_arena_grow(void);
+void test_arena_reuse(void);
+void test_arena_release(void);
+#endif
+
 void test_delay_elapsed(void);
 void test_delay_zero(void);
 void test_delay_negative(void);
@@ -74,6 +80,17 @@ void test_fd_outside(void);
 void test_fd_readable(void);
 void test_fd_multi(void);
 void test_fd_nval(void);
+
+void test_fdset_outside(void);
+void test_fdset_first(void);
+void test_fdset_both(void);
+void test_fdset_timeout(void);
+void test_fdset_zero(void);
+void test_fdset_dup(void);
+void test_fdset_hup(void);
+void test_fdset_nval(void);
+void test_fdset_killed(void);
+void test_fdset_sem_wake(void);
 #endif
 
 void test_sem_value(void);
@@ -83,5 +100,6 @@ void test_sem_multi(void);
 void test_threads_complete(void);
 void test_threads_sem(void);
 void test_threads_fd(void);
+void test_threads_fdset(void);
 
 #endif  // SCHED_TEST_H

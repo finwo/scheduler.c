@@ -39,7 +39,8 @@
 //   SCHED_WAIT_RUNNING  - executing on a core
 //   SCHED_WAIT_KILLED   - removal requested, freed once it is off its stack
 //   SCHED_WAIT_DELAY    - wake when `value.deadline` (absolute ms) is reached
-//   SCHED_WAIT_FD       - wake when `value.fd.fd` has `value.fd.events`
+//   SCHED_WAIT_FD       - wake when `value.fdset` has revents or is due
+//   SCHED_WAIT_FD_ARMED - as FD, held by the poller that reports it
 //
 // Anything at or above SCHED_WAIT_BORDER is a checker called with
 // `value.ctx`. Sentinels never reach a function call.
@@ -49,26 +50,45 @@
 #define SCHED_WAIT_KILLED   ((bool (*)(void *))(uintptr_t)3)
 #define SCHED_WAIT_DELAY    ((bool (*)(void *))(uintptr_t)4)
 #define SCHED_WAIT_FD       ((bool (*)(void *))(uintptr_t)5)
+#define SCHED_WAIT_FD_ARMED ((bool (*)(void *))(uintptr_t)6)
 #define SCHED_WAIT_BORDER   32
+
+#if SCHED_HAVE_FDS
+// Borrowed from the parked task's stack.
+struct sched_fd_set {
+  struct pollfd *pfds;
+  int            n;
+  int64_t        deadline;  // absolute ms, 0 = none
+};
+#endif
 
 struct sched_wait {
   bool (*ready)(void *ctx);
   union {
     void   *ctx;
     int64_t deadline;
-    struct {
-      int   fd;
-      short events;
-    } fd;
+#if SCHED_HAVE_FDS
+    struct sched_fd_set *fdset;
+#endif
   } value;
 };
 
 struct sched_task {
   uintptr_t        sp;     // saved stack pointer while suspended
   void            *stack;
-  int              refs;   // outstanding poll owner references
+  int              refs;   // poller claims and pending joins
   struct sched_wait wait;
 };
+
+#if SCHED_DYNAMIC_TASK
+// One allocation per SCHED_ARENA_BITS task slots; bit set = allocated.
+#define SCHED_ARENA_BITS 64
+
+struct sched_arena {
+  uint64_t     used;
+  sched_task_t task[SCHED_ARENA_BITS];
+};
+#endif
 
 // Per-thread (or per-core) scheduler state.
 struct sched_ctx {
@@ -78,9 +98,9 @@ struct sched_ctx {
 
 struct sched_state {
 #if SCHED_DYNAMIC_TASK
-  sched_task_t **tasks;
-  int           ntasks;
-  int           cap;
+  struct sched_arena **arenas;
+  int                 narenas;
+  int                 cap;
 #else
   sched_task_t  tasks[SCHED_TASK_LIMIT];
 #endif
@@ -102,12 +122,16 @@ struct sched_state {
 extern struct sched_state sched;
 
 #if SCHED_DYNAMIC_TASK
-#define SCHED_NTASKS  (sched.ntasks)
-#define SCHED_TASK(i) (sched.tasks[i])
+#define SCHED_NTASKS  (sched.narenas * SCHED_ARENA_BITS)
+#define SCHED_TASK(i) (sched_slot(i))
 #else
 #define SCHED_NTASKS  (SCHED_TASK_LIMIT)
 #define SCHED_TASK(i) (&sched.tasks[i])
 #endif
+
+// lock held: every allocated task; none may be dropped inside
+#define SCHED_FOREACH_TASK(t)                                           \
+  for (int sched_i = 0; ((t) = sched_next_task(&sched_i)) != NULL; sched_i++)
 
 #if SCHED_HAVE_SPINLOCK
 extern spin_lock_t *sched_spinlock;

@@ -5,7 +5,7 @@ LDFLAGS ?=
 SPINE = ../src/scheduler.c ../src/scheduler-context.S
 DEPS  = $(SPINE) ../src/scheduler.h ../src/scheduler-internal.h ../src/scheduler-context.h
 
-EXAMPLES = example_basic example_periodic example_io example_removal example_multi example_sem example_threads
+EXAMPLES = example_basic example_periodic example_io example_fdset example_removal example_multi example_sem example_threads
 
 .PHONY: all clean
 
@@ -18,6 +18,9 @@ example_periodic: example_periodic.c $(DEPS)
 	$(CC) $(CFLAGS) -o $@ $< $(SPINE) $(LDFLAGS)
 
 example_io: example_io.c $(DEPS)
+	$(CC) $(CFLAGS) -o $@ $< $(SPINE) $(LDFLAGS)
+
+example_fdset: example_fdset.c $(DEPS)
 	$(CC) $(CFLAGS) -o $@ $< $(SPINE) $(LDFLAGS)
 
 example_removal: example_removal.c $(DEPS)

@@ -153,17 +153,30 @@ void sched_wake(void) {
 // lock held: allocate a task slot
 static sched_task_t *sched_alloc(void) {
 #if SCHED_DYNAMIC_TASK
-  if (sched.ntasks == sched.cap) {
-    int            cap   = sched.cap ? sched.cap * 2 : 8;
-    sched_task_t **tasks = realloc(sched.tasks, (size_t)cap * sizeof(*tasks));
-    if (!tasks) return NULL;
-    sched.tasks = tasks;
-    sched.cap   = cap;
+  struct sched_arena *arena = NULL;
+  for (int i = 0; i < sched.narenas; i++) {
+    if (sched.arenas[i]->used != ~(uint64_t)0) {
+      arena = sched.arenas[i];
+      break;
+    }
   }
-  sched_task_t *task = malloc(sizeof(*task));
-  if (!task) return NULL;
+  if (!arena) {
+    if (sched.narenas == sched.cap) {
+      int                 cap  = sched.cap ? sched.cap * 2 : 8;
+      struct sched_arena **list = realloc(sched.arenas, (size_t)cap * sizeof(*list));
+      if (!list) return NULL;
+      sched.arenas = list;
+      sched.cap    = cap;
+    }
+    arena = malloc(sizeof(*arena));
+    if (!arena) return NULL;
+    arena->used                   = 0;
+    sched.arenas[sched.narenas++] = arena;
+  }
+  int          bit  = __builtin_ctzll(~arena->used);
+  sched_task_t *task = &arena->task[bit];
+  arena->used |= (uint64_t)1 << bit;
   memset(task, 0, sizeof(*task));
-  sched.tasks[sched.ntasks++] = task;
   return task;
 #else
   for (int i = 0; i < SCHED_TASK_LIMIT; i++) {
@@ -178,15 +191,24 @@ static sched_task_t *sched_alloc(void) {
 #endif
 }
 
-// lock held: free the task struct and its table entry
+// lock held: free the task slot; keeps one empty arena
 static void sched_drop(sched_task_t *task) {
 #if SCHED_DYNAMIC_TASK
-  for (int i = 0; i < sched.ntasks; i++) {
-    if (sched.tasks[i] != task) continue;
-    sched.tasks[i] = sched.tasks[--sched.ntasks];
-    break;
+  for (int i = 0; i < sched.narenas; i++) {
+    struct sched_arena *arena = sched.arenas[i];
+    if ((uintptr_t)task - (uintptr_t)arena >= sizeof(*arena)) continue;
+    int bit = task - arena->task;
+    arena->used &= ~((uint64_t)1 << bit);
+    if (!arena->used) {
+      for (int j = 0; j < sched.narenas; j++) {
+        if (j == i || sched.arenas[j]->used) continue;
+        free(arena);
+        sched.arenas[i] = sched.arenas[--sched.narenas];
+        break;
+      }
+    }
+    return;
   }
-  free(task);
 #else
   (void)task;
 #endif
@@ -203,53 +225,84 @@ static void sched_release(sched_task_t *task) {
   sched_wake();
 }
 
+#if SCHED_DYNAMIC_TASK
+// lock held: slot idx, NULL when free
+static sched_task_t *sched_slot(int idx) {
+  struct sched_arena *arena = sched.arenas[idx / SCHED_ARENA_BITS];
+  int                 bit   = idx % SCHED_ARENA_BITS;
+  return arena->used & ((uint64_t)1 << bit) ? &arena->task[bit] : NULL;
+}
+#endif
+
+// lock held: allocated slot at or after *idx, which is left on that slot
+static sched_task_t *sched_next_task(int *idx) {
+#if SCHED_DYNAMIC_TASK
+  while (*idx < SCHED_NTASKS) {
+    struct sched_arena *arena = sched.arenas[*idx / SCHED_ARENA_BITS];
+    uint64_t            bits  = arena->used >> (*idx % SCHED_ARENA_BITS);
+    if (!bits) {
+      *idx = (*idx / SCHED_ARENA_BITS + 1) * SCHED_ARENA_BITS;
+      continue;
+    }
+    *idx += __builtin_ctzll(bits);
+    return &arena->task[*idx % SCHED_ARENA_BITS];
+  }
+  return NULL;
+#else
+  if (*idx >= SCHED_NTASKS) return NULL;
+  return &sched.tasks[*idx];
+#endif
+}
+
 // lock held: next runnable task
 static sched_task_t *sched_claim(void) {
-  int n = SCHED_NTASKS;
-  if (!n) return NULL;
-  for (int i = 0; i < n; i++) {
-    int           idx = (sched.rr + i) % n;
-    sched_task_t *t   = SCHED_TASK(idx);
-    if (t->wait.ready == SCHED_WAIT_RUNNABLE) {
-      sched.rr = (idx + 1) % n;
+  int total = SCHED_NTASKS;
+  int idx   = sched.rr < total ? sched.rr : 0;
+  for (int i = 0; i < total; i++) {
+    sched_task_t *t = SCHED_TASK(idx);
+    if (t && t->wait.ready == SCHED_WAIT_RUNNABLE) {
+      sched.rr = idx + 1 < total ? idx + 1 : 0;
       return t;
     }
+    if (++idx == total) idx = 0;
   }
   return NULL;
 }
 
-// lock held
-static int sched_runnable(void) {
-  for (int i = 0; i < SCHED_NTASKS; i++)
-    if (SCHED_TASK(i)->wait.ready == SCHED_WAIT_RUNNABLE) return 1;
-  return 0;
-}
-
+#if !SCHED_HAVE_FDS
 // lock held
 static int64_t sched_next_deadline(void) {
-  int64_t next = 0;
-  for (int i = 0; i < SCHED_NTASKS; i++) {
-    sched_task_t *t = SCHED_TASK(i);
+  int64_t       next = 0;
+  sched_task_t *t;
+  SCHED_FOREACH_TASK(t) {
     if (t->wait.ready != SCHED_WAIT_DELAY) continue;
     int64_t d = t->wait.value.deadline;
     if (d > 0 && (!next || d < next)) next = d;
   }
   return next;
 }
+#endif
 
-// lock held: make every satisfied waiter runnable
-static void sched_promote(void) {
-  int64_t now = sched_now_ms();
-  for (int i = 0; i < SCHED_NTASKS; i++) {
-    sched_task_t *t = SCHED_TASK(i);
-    uintptr_t     r = (uintptr_t)t->wait.ready;
-    if (r >= SCHED_WAIT_BORDER) {
-      if (t->wait.ready(t->wait.value.ctx)) t->wait.ready = SCHED_WAIT_RUNNABLE;
-      continue;
-    }
-    if (r == (uintptr_t)SCHED_WAIT_DELAY && now >= t->wait.value.deadline)
+// lock held: make every satisfied waiter runnable; 1 if any task is
+static int sched_promote(void) {
+  int64_t       now = sched_now_ms();
+  int           any = 0;
+  sched_task_t *t;
+  SCHED_FOREACH_TASK(t) {
+    uintptr_t r = (uintptr_t)t->wait.ready;
+    if (r == (uintptr_t)SCHED_WAIT_RUNNABLE) {
+      any = 1;
+    } else if (r >= SCHED_WAIT_BORDER) {
+      if (t->wait.ready(t->wait.value.ctx)) {
+        t->wait.ready = SCHED_WAIT_RUNNABLE;
+        any           = 1;
+      }
+    } else if (r == (uintptr_t)SCHED_WAIT_DELAY && now >= t->wait.value.deadline) {
       t->wait.ready = SCHED_WAIT_RUNNABLE;
+      any           = 1;
+    }
   }
+  return any;
 }
 
 // Block the current task until its wait condition is met. The lock stays
@@ -397,57 +450,79 @@ int sched_delay(int64_t ms) {
 }
 
 #if SCHED_HAVE_FDS
-int sched_fd_await(int fd, short events) {
-  if (!sched_self()->task || fd < 0) return -1;
+int sched_fd_set_await(struct pollfd *pfds, int n, int timeout_ms) {
+  if (!sched_self()->task || !pfds || n <= 0) return -1;
+
+  struct sched_fd_set set;
+  set.pfds     = pfds;
+  set.n        = n;
+  set.deadline = timeout_ms < 0 ? 0 : sched_now_ms() + timeout_ms;
 
   struct sched_wait wait;
-  wait.ready           = SCHED_WAIT_FD;
-  wait.value.fd.fd     = fd;
-  wait.value.fd.events = events;
+  wait.ready       = SCHED_WAIT_FD;
+  wait.value.fdset = &set;
   sched_park(wait);
-  return 0;
+
+  int cnt = 0;
+  for (int i = 0; i < n; i++) cnt += pfds[i].revents != 0;
+  return cnt;
 }
 
-// Blocking poll over waiting fds and the nearest deadline.
+int sched_fd_await(int fd, short events) {
+  if (fd < 0) return -1;
+
+  struct pollfd pfd;
+  pfd.fd      = fd;
+  pfd.events  = events;
+  pfd.revents = 0;
+  return sched_fd_set_await(&pfd, 1, -1) < 0 ? -1 : 0;
+}
+
+// Blocking poll over unarmed sets and the nearest deadline.
 static void sched_idle(void) {
   SCHED_LOCK();
 
-  sched_promote();
-  if (sched.live == 0 || sched_runnable()) {
+  if (sched.live == 0 || sched_promote()) {
     SCHED_UNLOCK();
     return;
   }
 
-  int need = 1;
-  for (int i = 0; i < SCHED_NTASKS; i++) {
-    sched_task_t *t = SCHED_TASK(i);
-    if (t->wait.ready == SCHED_WAIT_FD) need++;
-  }
-  if (sched_pfds_reserve(need) < 0) {
+  if (sched_pfds_reserve(1) < 0) {
     SCHED_UNLOCK();
     return;
   }
 
-  int cnt                 = 0;
+  int                 cnt = 0;
   sched_pfds[cnt].fd      = sched.wake[0];
   sched_pfds[cnt].events  = POLLIN;
   sched_pfds[cnt].revents = 0;
   sched_pfd_owners[cnt]   = NULL;
   cnt++;
 
-  for (int i = 0; i < SCHED_NTASKS; i++) {
-    sched_task_t *t = SCHED_TASK(i);
+  // Same pass: an armed task stops counting for later rounds.
+  int64_t       next = 0;
+  sched_task_t *t;
+  SCHED_FOREACH_TASK(t) {
+    int64_t d = 0;
+    if (t->wait.ready == SCHED_WAIT_DELAY) d = t->wait.value.deadline;
+    else if (t->wait.ready == SCHED_WAIT_FD) d = t->wait.value.fdset->deadline;
+    if (d > 0 && (!next || d < next)) next = d;
+
     if (t->wait.ready != SCHED_WAIT_FD) continue;
-    sched_pfds[cnt].fd      = t->wait.value.fd.fd;
-    sched_pfds[cnt].events  = t->wait.value.fd.events;
-    sched_pfds[cnt].revents = 0;
-    sched_pfd_owners[cnt]   = t;
+    struct sched_fd_set *s = t->wait.value.fdset;
+    if (sched_pfds_reserve(cnt + s->n) < 0) break;
+    for (int k = 0; k < s->n; k++) {
+      sched_pfds[cnt].fd      = s->pfds[k].fd;
+      sched_pfds[cnt].events  = s->pfds[k].events;
+      sched_pfds[cnt].revents = 0;
+      sched_pfd_owners[cnt]   = t;
+      cnt++;
+    }
     t->refs++;
-    cnt++;
+    t->wait.ready = SCHED_WAIT_FD_ARMED;
   }
 
-  int     timeout = -1;
-  int64_t next    = sched_next_deadline();
+  int timeout = -1;
   if (next) {
     int64_t delta = next - sched_now_ms();
     if (delta < 0) delta = 0;
@@ -459,18 +534,36 @@ static void sched_idle(void) {
 
   poll(sched_pfds, (nfds_t)cnt, timeout);
 
-  char buf[64];
-  (void)read(sched.wake[0], buf, 1);
+  if (sched_pfds[0].revents) {
+    char c;
+    (void)read(sched.wake[0], &c, 1);
+  }
 
   SCHED_LOCK();
   sched.idle--;
 
-  for (int i = 1; i < cnt; i++) {
+  int64_t now = sched_now_ms();
+  for (int i = 1; i < cnt;) {
     sched_task_t *t = sched_pfd_owners[i];
-    if (sched_pfds[i].revents && t->wait.ready == SCHED_WAIT_FD)
-      t->wait.ready = SCHED_WAIT_RUNNABLE;
+    int           j = i + 1;
+    while (j < cnt && sched_pfd_owners[j] == t) j++;
+
+    if (t->wait.ready == SCHED_WAIT_FD_ARMED) {
+      struct sched_fd_set *s   = t->wait.value.fdset;
+      int                  hit = 0;
+      for (int k = 0; k < s->n; k++) {
+        s->pfds[k].revents = sched_pfds[i + k].revents;
+        if (s->pfds[k].revents) hit = 1;
+      }
+      if (hit || (s->deadline && now >= s->deadline))
+        t->wait.ready = SCHED_WAIT_RUNNABLE;
+      else
+        t->wait.ready = SCHED_WAIT_FD;
+    }
+
     t->refs--;
     if (t->wait.ready == SCHED_WAIT_FREE && t->refs == 0) sched_drop(t);
+    i = j;
   }
   sched_promote();
   SCHED_UNLOCK();
@@ -481,8 +574,7 @@ static void sched_idle(void) {
 // Deadline sweep, then event wait or sleep until the next deadline.
 static void sched_idle(void) {
   SCHED_LOCK();
-  sched_promote();
-  if (sched.live == 0 || sched_runnable()) {
+  if (sched.live == 0 || sched_promote()) {
     SCHED_UNLOCK();
     return;
   }
@@ -555,10 +647,11 @@ static void sched_cleanup(void) {
   sched.idle    = 0;
 #endif
 #if SCHED_DYNAMIC_TASK
-  free(sched.tasks);
-  sched.tasks  = NULL;
-  sched.ntasks = 0;
-  sched.cap    = 0;
+  for (int i = 0; i < sched.narenas; i++) free(sched.arenas[i]);
+  free(sched.arenas);
+  sched.arenas  = NULL;
+  sched.narenas = 0;
+  sched.cap     = 0;
 #else
   for (int i = 0; i < SCHED_TASK_LIMIT; i++) {
     sched.tasks[i].wait.ready = SCHED_WAIT_FREE;

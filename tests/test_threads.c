@@ -141,8 +141,76 @@ void test_threads_fd(void) {
   }
 }
 
+typedef struct {
+  int fd;
+  int hits;
+  int stale;
+} ThreadSet;
+
+#define FDSET_WATCH_TASKS 4
+
+static void thread_fdset_watch(void *udata) {
+  ThreadSet *w = udata;
+  for (;;) {
+    struct pollfd pfd;
+    pfd.fd      = w->fd;
+    pfd.events  = POLLIN;
+    pfd.revents = 0;
+    int n       = sched_fd_set_await(&pfd, 1, 200);
+    if (n <= 0) return;
+    char c;
+    if (read(w->fd, &c, 1) != 1) {
+      w->stale++;
+      return;
+    }
+    w->hits++;
+  }
+}
+
+// Re-arm the same stack array across several scheduler threads while the
+// test removes watchers from outside sched_main.
+void test_threads_fdset(void) {
+  enum { ROUNDS = 8, WORKERS = 4, WRITES = 8 };
+
+  for (int round = 0; round < ROUNDS; round++) {
+    int           p[FDSET_WATCH_TASKS][2];
+    ThreadSet     w[FDSET_WATCH_TASKS];
+    sched_task_t *tasks[FDSET_WATCH_TASKS];
+    pthread_t     workers[WORKERS];
+
+    for (int i = 0; i < FDSET_WATCH_TASKS; i++) {
+      CHECK(test_pipe(p[i]) == 0);
+      w[i].fd    = p[i][0];
+      w[i].hits  = 0;
+      w[i].stale = 0;
+      tasks[i]   = sched_spawn(thread_fdset_watch, &w[i]);
+      CHECK(tasks[i] != NULL);
+    }
+    for (int i = 0; i < WORKERS; i++)
+      CHECK(pthread_create(&workers[i], NULL, thread_main, NULL) == 0);
+
+    for (int k = 0; k < WRITES; k++) {
+      for (int i = 0; i < FDSET_WATCH_TASKS; i++)
+        CHECK(write(p[i][1], "x", 1) == 1);
+      test_sleep_ms(1);
+    }
+
+    for (int i = 0; i < FDSET_WATCH_TASKS; i++) sched_remove(tasks[i]);
+    for (int i = 0; i < WORKERS; i++)
+      CHECK(pthread_join(workers[i], NULL) == 0);
+
+    for (int i = 0; i < FDSET_WATCH_TASKS; i++) {
+      CHECK(w[i].stale == 0);
+      CHECK(w[i].hits > 0);
+      close(p[i][0]);
+      close(p[i][1]);
+    }
+  }
+}
+
 #else
 
 void test_threads_fd(void) {}
+void test_threads_fdset(void) {}
 
 #endif

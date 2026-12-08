@@ -25,6 +25,13 @@ int main(void) {
   RUN(test_join_outside);
   RUN(test_join_reuse);
 
+#if SCHED_DYNAMIC_TASK
+  printf("\narenas\n");
+  RUN(test_arena_grow);
+  RUN(test_arena_reuse);
+  RUN(test_arena_release);
+#endif
+
   printf("\ntimers\n");
   RUN(test_delay_elapsed);
   RUN(test_delay_zero);
@@ -38,6 +45,16 @@ int main(void) {
   RUN(test_fd_readable);
   RUN(test_fd_multi);
   RUN(test_fd_nval);
+  RUN(test_fdset_outside);
+  RUN(test_fdset_first);
+  RUN(test_fdset_both);
+  RUN(test_fdset_timeout);
+  RUN(test_fdset_zero);
+  RUN(test_fdset_dup);
+  RUN(test_fdset_hup);
+  RUN(test_fdset_nval);
+  RUN(test_fdset_killed);
+  RUN(test_fdset_sem_wake);
 #endif
 
   printf("\nsemaphores\n");
@@ -49,6 +66,7 @@ int main(void) {
   RUN(test_threads_complete);
   RUN(test_threads_sem);
   RUN(test_threads_fd);
+  RUN(test_threads_fdset);
 
   printf("\n%d checks, %d failures\n", test_checks, test_failures);
   return test_failures ? 1 : 0;

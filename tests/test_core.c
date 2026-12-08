@@ -267,3 +267,67 @@ void test_join_reuse(void) {
   sched_main();
   CHECK(g_runs == 4);
 }
+
+#if SCHED_DYNAMIC_TASK
+#include "scheduler-internal.h"
+
+static int arena_runs;
+
+static void arena_sleeper(void *udata) {
+  (void)udata;
+  sched_delay(10);
+  arena_runs++;
+}
+
+static void arena_idle(void *udata) {
+  (void)udata;
+}
+
+void test_arena_grow(void) {
+  enum { TASKS = SCHED_ARENA_BITS + SCHED_ARENA_BITS / 2 };
+  CHECK(sched.narenas == 0);
+  arena_runs = 0;
+  for (int i = 0; i < TASKS; i++) CHECK(sched_spawn(arena_sleeper, NULL) != NULL);
+  CHECK(sched.narenas == 2);
+  CHECK(sched_main() == 0);
+  CHECK(arena_runs == TASKS);
+  CHECK(sched.narenas == 0);
+  CHECK(sched.arenas == NULL);
+}
+
+void test_arena_reuse(void) {
+  sched_task_t *tasks[SCHED_ARENA_BITS];
+  for (int i = 0; i < SCHED_ARENA_BITS; i++) {
+    tasks[i] = sched_spawn(arena_idle, NULL);
+    CHECK(tasks[i] != NULL);
+  }
+  CHECK(sched.narenas == 1);
+  for (int i = 0; i < SCHED_ARENA_BITS; i++) CHECK(sched_remove(tasks[i]) == 0);
+  CHECK(sched.narenas == 1);
+  CHECK(sched_spawn(arena_idle, NULL) == tasks[0]);
+  CHECK(sched_main() == 0);
+}
+
+void test_arena_release(void) {
+  enum { FULL = 2 * SCHED_ARENA_BITS, TASKS = FULL + 2 };
+  sched_task_t *tasks[TASKS];
+  for (int i = 0; i < TASKS; i++) {
+    tasks[i] = sched_spawn(arena_idle, NULL);
+    CHECK(tasks[i] != NULL);
+  }
+  CHECK(sched.narenas == 3);
+
+  for (int i = FULL; i < TASKS; i++) CHECK(sched_remove(tasks[i]) == 0);
+  CHECK(sched.narenas == 3);
+
+  for (int i = SCHED_ARENA_BITS; i < FULL; i++) CHECK(sched_remove(tasks[i]) == 0);
+  CHECK(sched.narenas == 2);
+
+  for (int i = 0; i < SCHED_ARENA_BITS; i++) CHECK(sched_remove(tasks[i]) == 0);
+  CHECK(sched.narenas == 1);
+
+  CHECK(sched_spawn(arena_idle, NULL) != NULL);
+  CHECK(sched.narenas == 1);
+  CHECK(sched_main() == 0);
+}
+#endif
