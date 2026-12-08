@@ -91,6 +91,7 @@ void test_fdset_hup(void);
 void test_fdset_nval(void);
 void test_fdset_killed(void);
 void test_fdset_sem_wake(void);
+void test_fdset_grow(void);
 #endif
 
 void test_sem_value(void);

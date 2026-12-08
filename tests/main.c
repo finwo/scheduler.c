@@ -55,6 +55,7 @@ int main(void) {
   RUN(test_fdset_nval);
   RUN(test_fdset_killed);
   RUN(test_fdset_sem_wake);
+  RUN(test_fdset_grow);
 #endif
 
   printf("\nsemaphores\n");

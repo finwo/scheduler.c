@@ -447,4 +447,42 @@ void test_fdset_sem_wake(void) {
   close(g_fs_a[1]);
 }
 
+#define FDSET_GROW 20
+
+static int g_fs_grow[FDSET_GROW][2];
+static int g_fs_hold[2];
+
+static void fdset_grow_task(void *udata) {
+  int           i = (int)(intptr_t)udata;
+  struct pollfd pfd;
+  fdset_init(&pfd, 1, g_fs_grow[i][0]);
+  CHECK(sched_fd_set_await(&pfd, 1, i ? -1 : 2000) == 1);
+  if (i) return;
+  for (int k = 1; k < FDSET_GROW; k++) CHECK(write(g_fs_grow[k][1], "g", 1) == 1);
+  CHECK(write(g_fs_hold[1], "g", 1) == 1);
+}
+
+static void fdset_grow_writer(void *udata) {
+  (void)udata;
+  struct pollfd pfd;
+  CHECK(write(g_fs_grow[0][1], "g", 1) == 1);
+  fdset_init(&pfd, 1, g_fs_hold[0]);
+  CHECK(sched_fd_set_await(&pfd, 1, -1) == 1);
+}
+
+void test_fdset_grow(void) {
+  CHECK(test_pipe(g_fs_hold) == 0);
+  for (int i = 0; i < FDSET_GROW; i++) CHECK(test_pipe(g_fs_grow[i]) == 0);
+  for (int i = 0; i < FDSET_GROW; i++)
+    sched_spawn(fdset_grow_task, (void *)(intptr_t)i);
+  sched_spawn(fdset_grow_writer, NULL);
+  sched_main();
+  close(g_fs_hold[0]);
+  close(g_fs_hold[1]);
+  for (int i = 0; i < FDSET_GROW; i++) {
+    close(g_fs_grow[i][0]);
+    close(g_fs_grow[i][1]);
+  }
+}
+
 #endif  // SCHED_HAVE_FDS

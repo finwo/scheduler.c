@@ -122,16 +122,21 @@ struct sched_state {
 extern struct sched_state sched;
 
 #if SCHED_DYNAMIC_TASK
-#define SCHED_NTASKS  (sched.narenas * SCHED_ARENA_BITS)
-#define SCHED_TASK(i) (sched_slot(i))
-#else
-#define SCHED_NTASKS  (SCHED_TASK_LIMIT)
-#define SCHED_TASK(i) (&sched.tasks[i])
-#endif
+#define SCHED_NTASKS (sched.narenas * SCHED_ARENA_BITS)
 
-// lock held: every allocated task; none may be dropped inside
-#define SCHED_FOREACH_TASK(t)                                           \
-  for (int sched_i = 0; ((t) = sched_next_task(&sched_i)) != NULL; sched_i++)
+// lock held: every allocated task; break and continue act on the current task
+#define SCHED_FOREACH_TASK(t)                                                            \
+  for (int sched_a = 0; sched_a < sched.narenas; sched_a++)                              \
+    for (uint64_t sched_bits = sched.arenas[sched_a]->used; sched_bits;                  \
+         sched_bits &= sched_bits - 1)                                                   \
+      for (sched_task_t *t = &sched.arenas[sched_a]->task[__builtin_ctzll(sched_bits)];  \
+           t; t = NULL)
+#else
+#define SCHED_NTASKS (SCHED_TASK_LIMIT)
+
+#define SCHED_FOREACH_TASK(t) \
+  for (sched_task_t *t = sched.tasks; t < sched.tasks + SCHED_TASK_LIMIT; t++)
+#endif
 
 #if SCHED_HAVE_SPINLOCK
 extern spin_lock_t *sched_spinlock;

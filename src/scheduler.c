@@ -66,15 +66,19 @@ static void sched_pfd_key_init(void) {
 }
 #endif
 
-static int sched_pfds_reserve(int need) {
+// Grow the per-thread poll buffer, keeping the first cnt pollfds.
+static int sched_pfds_reserve(int need, int cnt) {
   if (need <= sched_pfds_cap) return 0;
-  int cap = sched_pfds_cap ? sched_pfds_cap : 16;
+  int old = sched_pfds_cap;
+  int cap = old ? old : 16;
   while (cap < need) cap *= 2;
   size_t bytes = (size_t)cap * (sizeof(*sched_pfd_owners) + sizeof(*sched_pfds));
   sched_task_t **owners = realloc(sched_pfd_owners, bytes);
   if (!owners) return -1;
+  struct pollfd *pfds = (struct pollfd *)(owners + cap);
+  memmove(pfds, owners + old, (size_t)cnt * sizeof(*pfds));
   sched_pfd_owners = owners;
-  sched_pfds       = (struct pollfd *)(owners + cap);
+  sched_pfds       = pfds;
   sched_pfds_cap   = cap;
 #if SCHED_PTHREAD
   pthread_once(&sched_pfd_once, sched_pfd_key_init);
@@ -226,54 +230,71 @@ static void sched_release(sched_task_t *task) {
 }
 
 #if SCHED_DYNAMIC_TASK
-// lock held: slot idx, NULL when free
-static sched_task_t *sched_slot(int idx) {
-  struct sched_arena *arena = sched.arenas[idx / SCHED_ARENA_BITS];
-  int                 bit   = idx % SCHED_ARENA_BITS;
-  return arena->used & ((uint64_t)1 << bit) ? &arena->task[bit] : NULL;
+// lock held: task in slot base + bit when runnable, advancing the cursor
+static sched_task_t *sched_take(struct sched_arena *arena, int base, int bit, int total) {
+  sched_task_t *t = &arena->task[bit];
+  if (t->wait.ready != SCHED_WAIT_RUNNABLE) return NULL;
+  int slot  = base + bit;
+  sched.rr  = slot + 1 < total ? slot + 1 : 0;
+  return t;
 }
 #endif
-
-// lock held: allocated slot at or after *idx, which is left on that slot
-static sched_task_t *sched_next_task(int *idx) {
-#if SCHED_DYNAMIC_TASK
-  while (*idx < SCHED_NTASKS) {
-    struct sched_arena *arena = sched.arenas[*idx / SCHED_ARENA_BITS];
-    uint64_t            bits  = arena->used >> (*idx % SCHED_ARENA_BITS);
-    if (!bits) {
-      *idx = (*idx / SCHED_ARENA_BITS + 1) * SCHED_ARENA_BITS;
-      continue;
-    }
-    *idx += __builtin_ctzll(bits);
-    return &arena->task[*idx % SCHED_ARENA_BITS];
-  }
-  return NULL;
-#else
-  if (*idx >= SCHED_NTASKS) return NULL;
-  return &sched.tasks[*idx];
-#endif
-}
 
 // lock held: next runnable task
 static sched_task_t *sched_claim(void) {
   int total = SCHED_NTASKS;
-  int idx   = sched.rr < total ? sched.rr : 0;
+  int start = sched.rr < total ? sched.rr : 0;
+#if SCHED_DYNAMIC_TASK
+  for (int pass = 0; pass < 2; pass++) {
+    int from = pass ? 0 : start;
+    int to   = pass ? start : total;
+    for (int a = from / SCHED_ARENA_BITS; a * SCHED_ARENA_BITS < to; a++) {
+      struct sched_arena *arena = sched.arenas[a];
+      int                 base  = a * SCHED_ARENA_BITS;
+      int                 off   = from > base ? from - base : 0;
+      int                 lim   = to - base < SCHED_ARENA_BITS ? to - base : SCHED_ARENA_BITS;
+      uint64_t            used  = arena->used >> off;
+      uint64_t            all   = ~(uint64_t)0 >> off;
+      if (lim < SCHED_ARENA_BITS) {
+        uint64_t below = ((uint64_t)1 << lim) - 1;
+        used &= below;
+        all &= below;
+      }
+
+      sched_task_t *t;
+      if (used == all) {
+        for (int bit = off; bit < lim; bit++) {
+          t = sched_take(arena, base, bit, total);
+          if (t) return t;
+        }
+        continue;
+      }
+      while (used) {
+        t = sched_take(arena, base, off + __builtin_ctzll(used), total);
+        if (t) return t;
+        used &= used - 1;
+      }
+    }
+  }
+  return NULL;
+#else
+  int idx = start;
   for (int i = 0; i < total; i++) {
-    sched_task_t *t = SCHED_TASK(idx);
-    if (t && t->wait.ready == SCHED_WAIT_RUNNABLE) {
+    sched_task_t *t = &sched.tasks[idx];
+    if (t->wait.ready == SCHED_WAIT_RUNNABLE) {
       sched.rr = idx + 1 < total ? idx + 1 : 0;
       return t;
     }
     if (++idx == total) idx = 0;
   }
   return NULL;
+#endif
 }
 
 #if !SCHED_HAVE_FDS
 // lock held
 static int64_t sched_next_deadline(void) {
-  int64_t       next = 0;
-  sched_task_t *t;
+  int64_t next = 0;
   SCHED_FOREACH_TASK(t) {
     if (t->wait.ready != SCHED_WAIT_DELAY) continue;
     int64_t d = t->wait.value.deadline;
@@ -285,9 +306,8 @@ static int64_t sched_next_deadline(void) {
 
 // lock held: make every satisfied waiter runnable; 1 if any task is
 static int sched_promote(void) {
-  int64_t       now = sched_now_ms();
-  int           any = 0;
-  sched_task_t *t;
+  int64_t now = sched_now_ms();
+  int     any = 0;
   SCHED_FOREACH_TASK(t) {
     uintptr_t r = (uintptr_t)t->wait.ready;
     if (r == (uintptr_t)SCHED_WAIT_RUNNABLE) {
@@ -487,7 +507,7 @@ static void sched_idle(void) {
     return;
   }
 
-  if (sched_pfds_reserve(1) < 0) {
+  if (sched_pfds_reserve(1, 0) < 0) {
     SCHED_UNLOCK();
     return;
   }
@@ -500,8 +520,8 @@ static void sched_idle(void) {
   cnt++;
 
   // Same pass: an armed task stops counting for later rounds.
-  int64_t       next = 0;
-  sched_task_t *t;
+  int     full = 0;
+  int64_t next = 0;
   SCHED_FOREACH_TASK(t) {
     int64_t d = 0;
     if (t->wait.ready == SCHED_WAIT_DELAY) d = t->wait.value.deadline;
@@ -510,7 +530,11 @@ static void sched_idle(void) {
 
     if (t->wait.ready != SCHED_WAIT_FD) continue;
     struct sched_fd_set *s = t->wait.value.fdset;
-    if (sched_pfds_reserve(cnt + s->n) < 0) break;
+    if (full) continue;
+    if (cnt + s->n > sched_pfds_cap && sched_pfds_reserve(cnt + s->n, cnt) < 0) {
+      full = 1;
+      continue;
+    }
     for (int k = 0; k < s->n; k++) {
       sched_pfds[cnt].fd      = s->pfds[k].fd;
       sched_pfds[cnt].events  = s->pfds[k].events;
