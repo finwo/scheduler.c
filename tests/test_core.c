@@ -99,6 +99,32 @@ void test_stack_locals(void) {
   sched_main();
 }
 
+static double g_sse_sum;
+
+__attribute__((noinline)) static double sse_fold(const double *v) {
+  return v[0] + v[1] + v[2] + v[3];
+}
+
+static void sse_task(void *udata) {
+  (void)udata;
+  double v[4];
+  v[0] = 0.5;
+  v[1] = 1.5;
+  v[2] = 2.5;
+  v[3] = 3.5;
+  sched_cede();
+  g_sse_sum = sse_fold(v);
+  sched_cede();
+  CHECK(g_sse_sum == 8.0);
+}
+
+void test_stack_sse(void) {
+  g_sse_sum = 0.0;
+  sched_spawn(sse_task, NULL);
+  sched_main();
+  CHECK(g_sse_sum == 8.0);
+}
+
 void test_remove_null(void) {
   CHECK(sched_remove(NULL) == 1);
 }

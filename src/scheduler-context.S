@@ -49,7 +49,6 @@ SYM(sched_ctx_init):
   ret
 
 .Ltramp:
-  subq  $8, %rsp
   movq  %r13, %rdi
   callq *%r12
   callq SYM(sched_task_exit)

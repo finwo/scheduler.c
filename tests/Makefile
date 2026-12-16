@@ -1,5 +1,6 @@
 CC      ?= cc
 CFLAGS  ?= -std=c99 -Wall -Wextra -g -O1 -pthread -D_POSIX_C_SOURCE=200809L
+O2FLAGS ?= -std=c99 -Wall -Wextra -g -O2 -pthread -D_POSIX_C_SOURCE=200809L
 LDFLAGS ?=
 
 SRC = test_core.c test_timer.c test_io.c test_sem.c test_threads.c main.c
@@ -9,7 +10,7 @@ DEP = $(SRC) $(HDR) $(LIB) ../src/scheduler-internal.h ../src/scheduler.h ../src
 MOCK = pico-mock/mock.c
 MOCKDEP = $(MOCK) pico-mock/hardware/sync.h pico-mock/hardware/timer.h
 
-ALL = test test_st test_nofd test_mock
+ALL = test test_o2 test_st test_nofd test_mock
 
 .PHONY: all run clean
 
@@ -17,6 +18,9 @@ all: $(ALL)
 
 test: $(DEP)
 	$(CC) $(CFLAGS) -I../src -o $@ $(SRC) $(LIB) $(LDFLAGS)
+
+test_o2: $(DEP)
+	$(CC) $(O2FLAGS) -I../src -o $@ $(SRC) $(LIB) $(LDFLAGS)
 
 test_st: $(DEP)
 	$(CC) $(CFLAGS) -DSCHED_NO_PTHREAD -I../src -o $@ $(SRC) $(LIB) $(LDFLAGS)
