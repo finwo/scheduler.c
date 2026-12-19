@@ -19,6 +19,12 @@
 #ifndef SCHED_HAVE_WFE
 #define SCHED_HAVE_WFE 1
 #endif
+#ifndef SCHED_HAVE_DEBUG
+#define SCHED_HAVE_DEBUG 1
+#endif
+#ifndef SCHED_HAVE_WATCHDOG
+#define SCHED_HAVE_WATCHDOG 1
+#endif
 #ifndef SCHED_HAVE_ALARM
 #define SCHED_HAVE_ALARM 1
 #endif
@@ -49,6 +55,12 @@
 #endif
 #ifndef SCHED_HAVE_WFE
 #define SCHED_HAVE_WFE 0
+#endif
+#ifndef SCHED_HAVE_DEBUG
+#define SCHED_HAVE_DEBUG 0
+#endif
+#ifndef SCHED_HAVE_WATCHDOG
+#define SCHED_HAVE_WATCHDOG 0
 #endif
 #ifndef SCHED_HAVE_ALARM
 #define SCHED_HAVE_ALARM 0

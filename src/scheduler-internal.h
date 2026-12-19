@@ -13,9 +13,19 @@
 #include <hardware/timer.h>
 #endif
 
+#if SCHED_HAVE_WATCHDOG
+#include <hardware/watchdog.h>
+#endif
+
 // Any pthread use: the lock, the condvar idle, or both.
 #if SCHED_PTHREAD
 #include <pthread.h>
+#endif
+
+#if SCHED_HAVE_WFE && SCHED_HAVE_DEBUG
+// Cortex-M debug control and status. C_DEBUGEN marks an attached host.
+#define SCHED_DHCSR           (*(volatile uint32_t *)0xE000EDF0u)
+#define SCHED_DHCSR_C_DEBUGEN (1u << 2)
 #endif
 
 // Max cores indexing the per-core state. Mock sync headers raise this.

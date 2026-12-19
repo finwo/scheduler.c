@@ -3,4 +3,5 @@
 /test_nofd
 /test_mock
 /test_o2
+/test_ubsan
 *.dSYM/

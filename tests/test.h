@@ -52,6 +52,10 @@ void test_round_robin(void);
 void test_cede(void);
 void test_stack_locals(void);
 void test_stack_sse(void);
+void test_stack_deep_ok(void);
+#if !SCHED_HAVE_WFE
+void test_stack_overflow(void);
+#endif
 void test_remove_null(void);
 void test_remove_before_run(void);
 void test_remove_self(void);

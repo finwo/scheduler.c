@@ -1,5 +1,20 @@
 #include "test.h"
 
+#if !SCHED_HAVE_WFE
+#include <signal.h>
+#include <sys/wait.h>
+
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(undefined_behavior_sanitizer)
+#define TEST_FAULT_SIG SIGABRT
+#else
+#define TEST_FAULT_SIG SIGSEGV
+#endif
+#else
+#define TEST_FAULT_SIG SIGSEGV
+#endif
+#endif
+
 static int g_runs;
 
 static void core_once(void *udata) {
@@ -124,6 +139,78 @@ void test_stack_sse(void) {
   sched_main();
   CHECK(g_sse_sum == 8.0);
 }
+
+static volatile int g_sink;
+
+__attribute__((noinline)) static int deep_recurse(int n) {
+  char pad[512];
+  pad[0]   = (char)n;
+  pad[511] = (char)n;
+  g_sink += pad[0] + pad[511];
+  if (n == 0) {
+    sched_cede();
+    return 0;
+  }
+  return n + deep_recurse(n - 1);
+}
+
+static int g_deep_sum;
+
+static void deep_task(void *udata) {
+  (void)udata;
+  g_deep_sum = deep_recurse(12);
+}
+
+void test_stack_deep_ok(void) {
+  struct sched_opts opts;
+  opts.stack_size = 8192;
+  opts.udata      = NULL;
+  g_deep_sum      = -1;
+  CHECK(sched_create(deep_task, &opts) != NULL);
+  CHECK(sched_main() == 0);
+  CHECK(g_deep_sum == 78);
+}
+
+#if !SCHED_HAVE_WFE
+__attribute__((noinline)) static void overflow_touch(char *p, int n) {
+  p[n - 1] = 'x';
+  if (p[n - 1] == 'x') {
+    sched_cede();
+  }
+}
+
+static void overflow_task(void *udata) {
+  int  n = (int)(intptr_t)udata;
+  char pad[n];
+  overflow_touch(pad, n);
+}
+
+// Real overflow: faults in the check or in hardware below the stack, per
+// heap layout. Never a clean exit.
+void test_stack_overflow(void) {
+  fflush(stdout);
+  pid_t pid = fork();
+  if (pid == 0) {
+    freopen("/dev/null", "w", stderr);
+    sched_init();
+    struct sched_opts opts;
+    opts.stack_size = 8192;
+    opts.udata      = (void *)(intptr_t)9000;
+    if (!sched_create(overflow_task, &opts)) {
+      _exit(2);
+    }
+    int r = sched_main();
+    _exit(r == 0 ? 3 : 4);
+  }
+  int status = 0;
+  CHECK(pid > 0);
+  CHECK(waitpid(pid, &status, 0) == pid);
+  CHECK(WIFSIGNALED(status));
+  int sig = WIFSIGNALED(status) ? WTERMSIG(status) : 0;
+  CHECK(sig == SIGSEGV || sig == SIGBUS || sig == SIGTRAP ||
+        sig == TEST_FAULT_SIG);
+}
+#endif
 
 void test_remove_null(void) {
   CHECK(sched_remove(NULL) == 1);

@@ -1,6 +1,7 @@
 CC      ?= cc
 CFLAGS  ?= -std=c99 -Wall -Wextra -g -O1 -pthread -D_POSIX_C_SOURCE=200809L
 O2FLAGS ?= -std=c99 -Wall -Wextra -g -O2 -pthread -D_POSIX_C_SOURCE=200809L
+SANFLAGS = $(CFLAGS) -fsanitize=undefined -fno-sanitize-recover=all
 LDFLAGS ?=
 
 SRC = test_core.c test_timer.c test_io.c test_sem.c test_threads.c main.c
@@ -28,8 +29,11 @@ test_st: $(DEP)
 test_nofd: $(DEP)
 	$(CC) $(CFLAGS) -DSCHED_NO_FDS -I../src -o $@ $(SRC) $(LIB) $(LDFLAGS)
 
+test_ubsan: $(DEP)
+	$(CC) $(SANFLAGS) -I../src -o $@ $(SRC) $(LIB) $(LDFLAGS)
+
 test_mock: $(DEP) $(MOCKDEP)
-	$(CC) $(CFLAGS) -DSCHED_RP2040 -DSCHED_STACK_SIZE_DEFAULT=65536 -Ipico-mock -I../src -o $@ $(SRC) $(MOCK) $(LIB) $(LDFLAGS)
+	$(CC) $(CFLAGS) -DSCHED_RP2040 -DSCHED_HAVE_DEBUG=0 -DSCHED_HAVE_WATCHDOG=0 -DSCHED_STACK_SIZE_DEFAULT=65536 -Ipico-mock -I../src -o $@ $(SRC) $(MOCK) $(LIB) $(LDFLAGS)
 
 run: $(ALL)
 	@for t in $(ALL); do echo "== $$t"; ./$$t || exit 1; done

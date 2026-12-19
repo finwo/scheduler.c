@@ -211,6 +211,8 @@ architecture family and is selected by the compiler's own defines.
 | `SCHED_HAVE_TLS`         | 1     | 0                                          |
 | `SCHED_HAVE_SPINLOCK`    | 0     | 1                                          |
 | `SCHED_HAVE_WFE`         | 0     | 1                                          |
+| `SCHED_HAVE_DEBUG`       | 0     | 1                                          |
+| `SCHED_HAVE_WATCHDOG`    | 0     | 1                                          |
 | `SCHED_HAVE_ALARM`       | 0     | 1                                          |
 | `SCHED_HAVE_NANOSLEEP`   | 1     | 0                                          |
 | `SCHED_CLOCK_UPTIME`     | 0     | 1                                          |

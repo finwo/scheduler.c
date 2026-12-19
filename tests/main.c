@@ -14,6 +14,10 @@ int main(void) {
   RUN(test_cede);
   RUN(test_stack_locals);
   RUN(test_stack_sse);
+  RUN(test_stack_deep_ok);
+#if !SCHED_HAVE_WFE
+  RUN(test_stack_overflow);
+#endif
   RUN(test_remove_null);
   RUN(test_remove_before_run);
   RUN(test_remove_self);

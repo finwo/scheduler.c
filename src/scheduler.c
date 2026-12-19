@@ -723,6 +723,32 @@ int sched_main(void) {
 
       // The task switched back holding the lock.
       ctx->task = NULL;
+      if (task->sp < (uintptr_t)task->stack) {
+        // Stack overflow.
+#if !defined(NDEBUG) && defined(__has_builtin)
+#if __has_builtin(__builtin_debugtrap)
+        // Breakpoint embedded for an attached debugger.
+        __builtin_debugtrap();
+#endif
+#endif
+#if SCHED_HAVE_WFE && SCHED_HAVE_DEBUG
+        // Attached host: keep the lock and park so it can inspect.
+        if ((SCHED_DHCSR & SCHED_DHCSR_C_DEBUGEN) != 0) {
+          for (;;) {
+            __wfe();
+          }
+        }
+#endif
+#if SCHED_HAVE_WATCHDOG
+        // No host: a reset stops both cores.
+        watchdog_enable(1, true);
+#endif
+        // Intentional segfault; the spin covers cores that ignore it.
+        volatile int *fault = (void *)0;
+        *fault              = 0;
+        for (;;) {
+        }
+      }
       if (task->wait.ready == SCHED_WAIT_FREE ||
           task->wait.ready == SCHED_WAIT_KILLED)
         sched_release(task);
