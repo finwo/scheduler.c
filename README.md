@@ -210,12 +210,14 @@ architecture family and is selected by the compiler's own defines.
 | `SCHED_HAVE_FDS`         | 1     | 0                                          |
 | `SCHED_HAVE_TLS`         | 1     | 0                                          |
 | `SCHED_HAVE_SPINLOCK`    | 0     | 1                                          |
-| `SCHED_HAVE_EVENTS`      | 0     | 1                                          |
+| `SCHED_HAVE_WFE`         | 0     | 1                                          |
 | `SCHED_HAVE_ALARM`       | 0     | 1                                          |
+| `SCHED_HAVE_NANOSLEEP`   | 1     | 0                                          |
 | `SCHED_CLOCK_UPTIME`     | 0     | 1                                          |
 | `SCHED_DYNAMIC_TASK`     | 1     | 0                                          |
 
-All are `-D` overridable.
+All are `-D` overridable. Exactly one idle wait is derived from them, in this
+order: `poll()`, `__wfe`, a condvar, `nanosleep`.
 
 Context switch backends: armv6-m (`cortex-m0+`), arm, arm64, x86, amd64,
 riscv32 and riscv64. Tested on rp2040 hardware, macOS arm64 and Linux

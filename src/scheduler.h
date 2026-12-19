@@ -16,11 +16,14 @@
 #ifndef SCHED_HAVE_SPINLOCK
 #define SCHED_HAVE_SPINLOCK 1
 #endif
-#ifndef SCHED_HAVE_EVENTS
-#define SCHED_HAVE_EVENTS 1
+#ifndef SCHED_HAVE_WFE
+#define SCHED_HAVE_WFE 1
 #endif
 #ifndef SCHED_HAVE_ALARM
 #define SCHED_HAVE_ALARM 1
+#endif
+#ifndef SCHED_HAVE_NANOSLEEP
+#define SCHED_HAVE_NANOSLEEP 0
 #endif
 #ifndef SCHED_CLOCK_UPTIME
 #define SCHED_CLOCK_UPTIME 1
@@ -44,11 +47,14 @@
 #ifndef SCHED_HAVE_SPINLOCK
 #define SCHED_HAVE_SPINLOCK 0
 #endif
-#ifndef SCHED_HAVE_EVENTS
-#define SCHED_HAVE_EVENTS 0
+#ifndef SCHED_HAVE_WFE
+#define SCHED_HAVE_WFE 0
 #endif
 #ifndef SCHED_HAVE_ALARM
 #define SCHED_HAVE_ALARM 0
+#endif
+#ifndef SCHED_HAVE_NANOSLEEP
+#define SCHED_HAVE_NANOSLEEP 1
 #endif
 #ifndef SCHED_CLOCK_UPTIME
 #define SCHED_CLOCK_UPTIME 0
@@ -77,6 +83,21 @@
 #define SCHED_PTHREAD 1
 #else
 #define SCHED_PTHREAD 0
+#endif
+
+// The idle wait, exactly one, in order of preference. Each name is the
+// mechanism it uses.
+#if SCHED_HAVE_FDS
+#define SCHED_IDLE_POLL 1  // poll() task fds and a wake pipe
+#elif SCHED_HAVE_WFE
+#define SCHED_IDLE_WFE 1  // __wfe, an armed alarm breaks it
+#elif SCHED_PTHREAD
+#define SCHED_IDLE_COND 1  // condvar on the scheduler lock
+#elif SCHED_HAVE_NANOSLEEP
+#define SCHED_IDLE_NANOSLEEP 1  // nanosleep to the nearest deadline
+#else
+#error "scheduler: no idle wait; enable SCHED_HAVE_FDS, SCHED_HAVE_WFE,"\
+       " SCHED_HAVE_NANOSLEEP or pthreads"
 #endif
 
 typedef struct sched_task sched_task_t;

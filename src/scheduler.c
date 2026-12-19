@@ -14,7 +14,7 @@
 #include <sys/time.h>
 #endif
 
-#if !SCHED_HAVE_FDS && !SCHED_HAVE_EVENTS
+#if SCHED_IDLE_NANOSLEEP
 #include <time.h>
 #endif
 
@@ -110,7 +110,7 @@ static void sched_alarm_cb(unsigned int alarm_num) {
 }
 #endif
 
-#if !SCHED_HAVE_FDS && !SCHED_HAVE_EVENTS && SCHED_PTHREAD
+#if SCHED_IDLE_COND
 static pthread_cond_t sched_cond = PTHREAD_COND_INITIALIZER;
 #endif
 
@@ -141,15 +141,15 @@ void sched_init(void) {
 // Wake idle pollers, event waiters or blocked scheduler threads. One byte
 // per blocked poller, so no wake can be swallowed by another poller.
 void sched_wake(void) {
-#if SCHED_HAVE_FDS
+#if SCHED_IDLE_POLL
   if (!sched.idle) return;
   char c = 1;
   for (int i = 0; i < sched.idle; i++) {
     if (write(sched.wake[1], &c, 1) < 0) break;
   }
-#elif SCHED_HAVE_EVENTS
+#elif SCHED_IDLE_WFE
   __sev();
-#elif SCHED_PTHREAD
+#elif SCHED_IDLE_COND
   pthread_cond_broadcast(&sched_cond);
 #endif
 }
@@ -497,7 +497,9 @@ int sched_fd_await(int fd, short events) {
   pfd.revents = 0;
   return sched_fd_set_await(&pfd, 1, -1) < 0 ? -1 : 0;
 }
+#endif
 
+#if SCHED_IDLE_POLL
 // Blocking poll over unarmed sets and the nearest deadline.
 static void sched_idle(void) {
   SCHED_LOCK();
@@ -594,8 +596,8 @@ static void sched_idle(void) {
 }
 #endif
 
-#if !SCHED_HAVE_FDS
-// Deadline sweep, then event wait or sleep until the next deadline.
+#if !SCHED_IDLE_POLL
+// Deadline sweep, then wait or sleep until the next deadline.
 static void sched_idle(void) {
   SCHED_LOCK();
   if (sched.live == 0 || sched_promote()) {
@@ -603,7 +605,7 @@ static void sched_idle(void) {
     return;
   }
 
-#if SCHED_HAVE_EVENTS
+#if SCHED_IDLE_WFE
   int64_t next = sched_next_deadline();
 #if SCHED_HAVE_ALARM
   if (next && sched.alarm_at != next) {
@@ -618,7 +620,7 @@ static void sched_idle(void) {
 #endif
   SCHED_UNLOCK();
   __wfe();
-#elif SCHED_PTHREAD
+#elif SCHED_IDLE_COND
   int64_t next = sched_next_deadline();
   if (next) {
     int64_t remain = next - sched_now_ms();
@@ -638,7 +640,7 @@ static void sched_idle(void) {
   }
   sched_promote();
   SCHED_UNLOCK();
-#else
+#elif SCHED_IDLE_NANOSLEEP
   int64_t next   = sched_next_deadline();
   int64_t remain = next ? next - sched_now_ms() : 1000;
   if (remain < 0) remain = 0;

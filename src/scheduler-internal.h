@@ -5,7 +5,7 @@
 
 #include "scheduler.h"
 
-#if SCHED_HAVE_SPINLOCK
+#if SCHED_HAVE_SPINLOCK || SCHED_HAVE_WFE
 #include <hardware/sync.h>
 #endif
 
@@ -13,7 +13,8 @@
 #include <hardware/timer.h>
 #endif
 
-#if SCHED_PTHREAD && !SCHED_HAVE_SPINLOCK
+// Any pthread use: the lock, the condvar idle, or both.
+#if SCHED_PTHREAD
 #include <pthread.h>
 #endif
 
