@@ -201,7 +201,7 @@ static void sched_drop(sched_task_t *task) {
   for (int i = 0; i < sched.narenas; i++) {
     struct sched_arena *arena = sched.arenas[i];
     if ((uintptr_t)task - (uintptr_t)arena >= sizeof(*arena)) continue;
-    int bit = task - arena->task;
+    int bit = (int)(task - arena->task);
     arena->used &= ~((uint64_t)1 << bit);
     if (!arena->used) {
       for (int j = 0; j < sched.narenas; j++) {
